@@ -25,9 +25,10 @@ The spec is `HANDOFF.md` (the brief) plus mockups 1–4; where they disagree, th
 
 ## Stage 4: Files row + zip (barebones)
 **Goal**: drop/browse files and folders, skip binaries and >50 MB, Copy all, zip download. Each file is one `runSpans` call; a path is sanitized whole in one `sanitize()` call.
-**Success Criteria**: zip round-trips through `unzip`; binaries listed as skipped; settings re-run keeps placeholders.
-**Tests**: CRC32 vector; zip round trip.
-**Status**: Not Started
+**Success Criteria**: zip round-trips through `unzip`; binaries listed as skipped; settings re-run keeps placeholders (`rescrubAll()` is in place; it is exercised from the Settings dialog in Stage 5).
+**Tests**: `test/zip.test.js` (archives extract with `unzip` and `ditto`: folders, UTF-8 names, a file named like a folder); `test/files.test.js` (binary sniffing, zip paths, Copy-all fences); browser check.
+**Note**: the zip writer is client-zip (MIT, pinned dev dependency), which `build.mjs` copies into the page with its license notice. This departs from the brief's "write the zip writer inline" at the user's request.
+**Status**: Complete
 
 ## Stage 5: Preview modal, Settings, Custom patterns, Shortcuts (barebones)
 **Goal**: preview dialog with ←/→, settings with live counts, custom patterns each run as their own `runSpans` request with a 2 s timeout and merged into the main request as detector matches.

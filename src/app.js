@@ -127,7 +127,14 @@ const state = {
   textError: null,
   textGeneration: 0, // replies from an older generation are dropped
   textShowAll: false,
-  fileCounts: {}, // Stage 4
+  files: [], // entries in drop order; see addFiles
+  filesGeneration: 0, // bumped by Clear and re-runs; stale file loops stop
+  filesLoopGen: null, // generation of the running file loop, null when idle
+  filesEpoch: 0, // bumped only by Clear, so a folder walk that ends after it is dropped
+  filesQueue: Promise.resolve(), // batches join the list in the order they arrived
+  filesReading: 0, // batches accepted but still being read
+  filesRunStarted: 0,
+  filesStats: { bytes: 0, ms: 0 }, // over all listed files, so the two always match
   lastScrubMs: null,
 };
 
@@ -145,6 +152,19 @@ const els = {
   download: $('text-download'),
   summary: $('summary'),
   announcer: $('announcer'),
+  filesRow: $('files-row'),
+  filesLabelNote: $('files-label-note'),
+  dropTitle: $('drop-title'),
+  dropHint: $('drop-hint'),
+  dropStats: $('drop-stats'),
+  fileInput: $('file-input'),
+  folderInput: $('folder-input'),
+  filesMeta: $('files-meta'),
+  filesCopyAll: $('files-copy-all'),
+  filesZip: $('files-zip'),
+  filesCopyStatus: $('files-copy-status'),
+  filesList: $('files-list'),
+  dropOverlay: $('drop-overlay'),
 };
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -182,7 +202,7 @@ async function scrubText() {
   const started = performance.now();
   let spans;
   try {
-    spans = await runSpans(text, { enabledTypes: settings.enabledTypes, includePrivateIps: settings.includePrivateIps });
+    spans = await runSpans(text, scrubOpts());
   } catch (err) {
     if (gen !== state.textGeneration) return;
     // No output is better than output that doesn't match the input.
@@ -201,9 +221,11 @@ async function scrubText() {
   render();
 }
 
-function filesEmpty() {
-  return true; // Stage 4
+function scrubOpts() {
+  return { enabledTypes: settings.enabledTypes, includePrivateIps: settings.includePrivateIps };
 }
+
+const filesEmpty = () => state.files.length === 0;
 
 function clearText() {
   clearTimeout(debounceTimer);
@@ -211,11 +233,16 @@ function clearText() {
   els.input.value = '';
   Object.assign(state, { text: null, textPending: false, textError: null });
   updateTextStats();
-  if (filesEmpty()) {
-    state.firstUsedMode = null;
-    state.session = createSession();
-  }
+  resetIfIdle();
   render();
+}
+
+// Both rows empty and no drop on its way: back to the empty state, with a
+// fresh placeholder map.
+function resetIfIdle() {
+  if (els.input.value || !filesEmpty() || state.filesReading) return;
+  state.firstUsedMode = null;
+  state.session = createSession();
 }
 
 // End of the preview: the first PREVIEW_MAX_LINES lines or PREVIEW_MAX_CHARS
@@ -270,18 +297,336 @@ function renderTextRow() {
   }
 }
 
+// ---------- files row ----------
+
+const DROP_HINT = '.log .txt .json .csv .env .yaml .sql and any other text file';
+const SKIP_LABELS = {
+  large: 'Skipped · too large',
+  binary: 'Skipped · not text',
+  unreadable: 'Skipped · could not read',
+  folder: 'Skipped · folder not fully read',
+};
+let nextFileId = 1;
+
+const filesBusy = () => state.filesLoopGen !== null;
+// Copy all and Download .zip cover every accepted file, so they wait for drops
+// still being read as well as for the scrub loop.
+const filesExportReady = () => !state.filesReading && !filesBusy() && state.files.some((f) => f.status === 'done');
+const doneFiles = () => state.files.filter((f) => f.status === 'done');
+const maskedCount = (counts) => Object.values(counts).reduce((sum, n) => sum + n, 0);
+
+function formatBytes(n) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+// The whole path is sanitized in one call, so a value spanning folder names
+// is masked as one. The raw path is never rendered.
+function scrubPath(f) {
+  const { output, replacementCountsByType } = sanitize(f.rawPath, scrubOpts(), state.session);
+  f.path = output;
+  f.pathCounts = replacementCountsByType;
+}
+
+function resetFile(f) {
+  scrubPath(f);
+  const reason = f.readError ?? (f.size > MAX_FILE_BYTES ? 'large' : null);
+  Object.assign(f, { status: reason ? 'skipped' : 'pending', reason, result: null });
+  updateFileRow(f);
+}
+
+// Claims the files row at once and adds the batch when it is read, in the
+// order batches arrived, even if a folder walk finishes after a later batch.
+// `items` is a list, or a promise of one, of `{ file, path, readError? }`.
+function enqueueFiles(items) {
+  const epoch = state.filesEpoch;
+  state.firstUsedMode ??= 'files';
+  state.filesReading++;
+  const ready = Promise.resolve(items).catch(() => []);
+  state.filesQueue = state.filesQueue.then(() => ready).then((list) => {
+    if (epoch !== state.filesEpoch) return; // cleared while it was read
+    state.filesReading--;
+    if (list.length) addFiles(list);
+    else resetIfIdle();
+    render();
+  });
+  render();
+}
+
+// The File handle is kept (not its text) so a settings change can re-read it.
+// An item that couldn't be read is listed with its readError as the reason.
+function addFiles(items) {
+  state.firstUsedMode ??= 'files';
+  resetCopyFeedback(els.filesCopyAll, els.filesCopyStatus);
+  for (const { file, path, readError } of items) {
+    const f = { id: nextFileId++, file, rawPath: path, size: file?.size ?? 0, readError, el: null };
+    state.files.push(f);
+    resetFile(f);
+  }
+  processFiles();
+}
+
+function processFiles() {
+  if (state.filesLoopGen === state.filesGeneration) return;
+  state.filesLoopGen = state.filesGeneration;
+  state.filesRunStarted = performance.now();
+  runFileLoop(state.filesGeneration);
+}
+
+// One file at a time, in drop order, so placeholders are numbered in that
+// order. Files added while it runs are picked up at the end of the array.
+// Per file only its row and the progress line change; totals that scan the
+// list are rendered once at the end.
+async function runFileLoop(gen) {
+  for (let i = 0; i < state.files.length; i++) {
+    const f = state.files[i];
+    if (f.status !== 'pending') continue;
+    els.filesMeta.textContent = progressText(i + 1);
+    await scrubFile(f, gen);
+    if (gen !== state.filesGeneration) return;
+    updateFileRow(f);
+  }
+  state.filesLoopGen = null;
+  state.filesStats.ms += performance.now() - state.filesRunStarted;
+  render();
+}
+
+const progressText = (current) => (state.files.length === 1 ? 'Scrubbing…' : `Scrubbing file ${current} of ${state.files.length}`);
+
+// Every write to `f` is behind a generation check: after a re-run the same
+// entry belongs to a newer loop.
+async function scrubFile(f, gen) {
+  const current = () => gen === state.filesGeneration;
+  const settle = (fields) => {
+    if (current()) Object.assign(f, fields);
+  };
+  let bytes;
+  try {
+    // Sniff the start first, so a binary file of up to 50 MB is never loaded whole.
+    bytes = new Uint8Array(await f.file.slice(0, SNIFF_BYTES).arrayBuffer());
+    if (!current()) return;
+    if (isBinary(bytes)) {
+      state.filesStats.bytes += bytes.length;
+      settle({ status: 'skipped', reason: 'binary' });
+      return;
+    }
+    if (f.size > bytes.length) bytes = new Uint8Array(await f.file.arrayBuffer());
+  } catch {
+    settle({ status: 'skipped', reason: 'unreadable' });
+    return;
+  }
+  if (!current()) return;
+  state.filesStats.bytes += bytes.length;
+  const text = new TextDecoder().decode(bytes);
+  bytes = null;
+  let spans;
+  try {
+    spans = await runSpans(text, scrubOpts());
+  } catch (err) {
+    settle({ status: 'error', reason: `Scrub failed: ${err.message}` });
+    return;
+  }
+  if (gen !== state.filesGeneration) return;
+  const result = applySpans(text, spans, state.session);
+  const counts = result.replacementCountsByType;
+  for (const [type, n] of Object.entries(f.pathCounts)) counts[type] = (counts[type] || 0) + n;
+  settle({ status: 'done', result });
+}
+
+function fileButton(action, label, ariaLabel) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.action = action;
+  button.textContent = label;
+  button.setAttribute('aria-label', ariaLabel);
+  button.title = label;
+  return button;
+}
+
+function textSpan(className, text) {
+  const span = document.createElement('span');
+  span.className = className;
+  span.textContent = text;
+  return span;
+}
+
+// Rows are patched one at a time rather than re-rendered as a list, so big
+// folders stay fast and a row's "Copied" feedback survives other rows finishing.
+function updateFileRow(f) {
+  if (!f.el) {
+    f.el = document.createElement('li');
+    f.el.className = 'file-row';
+    f.el.dataset.id = f.id;
+    els.filesList.append(f.el);
+  }
+  f.el.dataset.status = f.status;
+  const name = textSpan('file-name', f.path);
+  name.title = f.path;
+  const parts = [name];
+  if (f.status === 'done') {
+    parts.push(
+      textSpan('file-size', formatBytes(f.size)),
+      textSpan('pill', `${maskedCount(f.result.replacementCountsByType).toLocaleString()} masked`),
+      fileButton('copy', 'Copy', `Copy sanitized ${f.path}`),
+      fileButton('download', 'Download', `Download sanitized ${f.path}`),
+    );
+  } else if (f.status === 'pending') {
+    parts.push(textSpan('file-size', formatBytes(f.size)), textSpan('pill', 'Queued'));
+  } else if (f.status === 'error') {
+    const pill = textSpan('pill', 'Scrub failed');
+    pill.title = f.reason;
+    parts.push(pill);
+  } else {
+    parts.push(textSpan('pill', SKIP_LABELS[f.reason]));
+  }
+  f.el.replaceChildren(...parts);
+}
+
+function renderFilesRow() {
+  const n = state.files.length;
+  const busy = filesBusy();
+  els.filesRow.toggleAttribute('data-has-output', n > 0);
+  els.filesLabelNote.textContent = n ? `${n.toLocaleString()} dropped` : state.filesReading ? 'reading…' : 'drop to scrub';
+  els.dropTitle.textContent = n ? 'Drop more files' : 'Drop files or a folder';
+  els.dropHint.textContent = n ? 'They join this batch and share the same placeholders.' : DROP_HINT;
+  els.dropStats.hidden = !n;
+  if (n) {
+    const { bytes, ms } = state.filesStats;
+    els.dropStats.textContent = `${plural(n, 'file')} dropped · ${formatBytes(bytes)} read locally` +
+      (busy ? '' : ` in ${(ms / 1000).toFixed(1)} s`);
+  }
+  const done = doneFiles().length;
+  const skipped = state.files.filter((f) => f.status === 'skipped').length;
+  const failed = state.files.filter((f) => f.status === 'error').length;
+  if (busy) {
+    els.filesMeta.textContent = progressText(state.files.findIndex((f) => f.status === 'pending') + 1 || n);
+  } else {
+    els.filesMeta.textContent = `${done.toLocaleString()} scrubbed · ${skipped.toLocaleString()} skipped` +
+      (failed ? ` · ${failed.toLocaleString()} failed` : '');
+  }
+  els.filesCopyAll.disabled = !filesExportReady();
+  els.filesZip.disabled = !filesExportReady();
+}
+
+function clearFiles() {
+  state.filesGeneration++;
+  state.filesEpoch++;
+  state.filesReading = 0;
+  state.filesQueue = Promise.resolve(); // new drops don't wait for canceled walks
+  state.files = [];
+  state.filesLoopGen = null;
+  state.filesStats = { bytes: 0, ms: 0 };
+  els.filesList.replaceChildren();
+  resetCopyFeedback(els.filesCopyAll, els.filesCopyStatus);
+  resetIfIdle();
+  render();
+}
+
+// Re-runs both rows on the same session, so every value keeps its placeholder.
+// Called by the Settings dialog (Stage 5).
+function rescrubAll() {
+  if (els.input.value) scrubText();
+  state.filesGeneration++;
+  state.filesLoopGen = null;
+  state.filesStats = { bytes: 0, ms: 0 };
+  resetCopyFeedback(els.filesCopyAll, els.filesCopyStatus);
+  state.files.forEach(resetFile);
+  processFiles();
+  render();
+}
+
+function fileFromRow(target) {
+  const id = Number(target.closest('.file-row')?.dataset.id);
+  return state.files.find((f) => f.id === id && f.status === 'done');
+}
+
+function copyAllFiles() {
+  const done = doneFiles();
+  if (!filesExportReady()) return;
+  const payload = promptForFiles(done.map((f) => ({ path: f.path, output: f.result.output })), settings.llmNote ? LLM_NOTE : '');
+  copyToClipboard(els.filesCopyAll, els.filesCopyStatus, payload, `Copied ${plural(done.length, 'file')} as one prompt`);
+}
+
+// client-zip (vendored by the build) streams the archive into a Blob.
+async function saveZip() {
+  const done = doneFiles();
+  if (!filesExportReady()) return;
+  let blob;
+  try {
+    blob = await downloadZip(zipEntries(done.map((f) => ({ path: f.path, output: f.result.output })))).blob();
+  } catch (err) {
+    announce(`Zip failed: ${err.message}`, els.filesCopyStatus);
+    return;
+  }
+  download(`scrub-${timestamp()}.zip`, blob, 'application/zip');
+}
+
+// Walks a dropped entry; folders are read until readEntries returns nothing
+// and sorted by name, so placeholder numbering doesn't depend on disk order.
+// Nothing is dropped silently: an unreadable file, or a folder that stopped
+// listing partway, comes back as an item with a readError.
+async function walkEntry(entry) {
+  const path = entry.fullPath.replace(/^\/+/, '') || entry.name;
+  if (entry.isFile) {
+    try {
+      return [{ file: await new Promise((resolve, reject) => entry.file(resolve, reject)), path }];
+    } catch {
+      return [{ file: null, path, readError: 'unreadable' }];
+    }
+  }
+  if (!entry.isDirectory) return [];
+  const reader = entry.createReader();
+  const children = [];
+  let complete = true;
+  try {
+    for (;;) {
+      const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+      if (!batch.length) break;
+      children.push(...batch);
+    }
+  } catch {
+    complete = false;
+  }
+  children.sort((a, b) => a.name.localeCompare(b.name));
+  const items = (await Promise.all(children.map(walkEntry))).flat();
+  if (!complete) items.push({ file: null, path, readError: 'folder' });
+  return items;
+}
+
+// Entries must be taken synchronously inside the drop handler; the walk after
+// that is async. Items without an entry (synthetic drops) fall back to the file.
+function collectDropped(dataTransfer) {
+  const lists = [];
+  if (dataTransfer.items) {
+    for (const item of dataTransfer.items) {
+      if (item.kind !== 'file') continue;
+      const entry = item.webkitGetAsEntry?.();
+      const file = entry ? null : item.getAsFile();
+      if (entry) lists.push(walkEntry(entry));
+      else if (file) lists.push([{ file, path: file.name }]);
+    }
+  } else {
+    for (const file of dataTransfer.files) lists.push([{ file, path: file.name }]);
+  }
+  return Promise.all(lists).then((all) => all.flat());
+}
+
 // ---------- summary, footer ----------
 
 function renderSummary() {
   els.summary.hidden = !state.firstUsedMode;
   const totals = {};
-  for (const counts of [state.text?.replacementCountsByType ?? {}, state.fileCounts]) {
+  const done = doneFiles();
+  const fileCounts = done.map((f) => f.result.replacementCountsByType);
+  for (const counts of [state.text?.replacementCountsByType ?? {}, ...fileCounts]) {
     for (const [type, n] of Object.entries(counts)) totals[type] = (totals[type] || 0) + n;
   }
   const rank = (type) => (ALL_TYPES.includes(type) ? ALL_TYPES.indexOf(type) : ALL_TYPES.length);
   const types = Object.keys(totals).filter((t) => totals[t] > 0).sort((a, b) => rank(a) - rank(b));
   const total = types.reduce((sum, t) => sum + totals[t], 0);
-  $('summary-total').textContent = `${total.toLocaleString()} masked`;
+  const where = !done.length ? '' : state.text ? ` in text and ${plural(done.length, 'file')}` : ` across ${plural(done.length, 'file')}`;
+  $('summary-total').textContent = `${total.toLocaleString()} masked${where}`;
   $('summary-chips').replaceChildren(...types.map((type) => {
     const chip = document.createElement('span');
     chip.className = 'chip';
@@ -297,34 +642,46 @@ function render() {
   if (state.firstUsedMode) els.rows.dataset.first = state.firstUsedMode;
   else delete els.rows.dataset.first;
   renderTextRow();
+  renderFilesRow();
   renderSummary();
 }
 
 // ---------- copy, download, announce ----------
 
 // Writes to a live region (polite: the announcer, or a visible role="status").
-function announce(message, region = els.announcer) {
-  // Cleared first so the same message is announced again.
-  region.textContent = '';
-  clearTimeout(region.announceTimer);
+// The region owns its message: a newer one replaces it and cancels its clear,
+// so one button's timer never erases another button's message.
+function announce(message, region = els.announcer, clearAfterMs = 0) {
+  clearStatus(region); // cleared first so the same message is announced again
   region.announceTimer = setTimeout(() => { region.textContent = message; }, 50);
+  if (clearAfterMs) region.clearTimer = setTimeout(() => { region.textContent = ''; }, 50 + clearAfterMs);
+}
+
+function clearStatus(region) {
+  clearTimeout(region.announceTimer);
+  clearTimeout(region.clearTimer);
+  region.textContent = '';
+}
+
+function resetCopyButton(button) {
+  clearTimeout(button.copiedTimer);
+  button.copyAttempt = null;
+  button.textContent = button.dataset.label ?? button.textContent;
 }
 
 // Puts a copy button and its status back to rest, e.g. when the result it
 // copied is replaced.
 function resetCopyFeedback(button, status) {
-  clearTimeout(button.copiedTimer);
-  clearTimeout(status.announceTimer);
-  button.copyAttempt = null;
-  button.textContent = button.dataset.label ?? button.textContent;
-  status.textContent = '';
+  resetCopyButton(button);
+  clearStatus(status);
 }
 
-// `status` is a visible role="status" element for the button: a blocked copy
-// stays shown there, a successful one clears with the button's check.
+// `status` is a visible role="status" element, possibly shared by several
+// buttons: a blocked copy stays shown there, a successful one clears after
+// the button's check.
 async function copyToClipboard(button, status, payload, message) {
   button.dataset.label ??= button.textContent;
-  resetCopyFeedback(button, status);
+  resetCopyButton(button);
   // A reset while the write is in flight means the result changed: say nothing.
   const attempt = (button.copyAttempt = {});
   try {
@@ -335,8 +692,8 @@ async function copyToClipboard(button, status, payload, message) {
   }
   if (button.copyAttempt !== attempt) return;
   button.textContent = 'Copied';
-  announce(message, status);
-  button.copiedTimer = setTimeout(() => resetCopyFeedback(button, status), COPIED_FEEDBACK_MS);
+  announce(message, status, COPIED_FEEDBACK_MS);
+  button.copiedTimer = setTimeout(() => resetCopyButton(button), COPIED_FEEDBACK_MS);
 }
 
 function withNote(output) {
@@ -391,6 +748,55 @@ els.showAll.addEventListener('click', () => {
   renderTextRow();
 });
 
+$('browse-files').addEventListener('click', () => els.fileInput.click());
+$('browse-folder').addEventListener('click', () => els.folderInput.click());
+for (const input of [els.fileInput, els.folderInput]) {
+  input.addEventListener('change', () => {
+    enqueueFiles([...input.files].map((file) => ({ file, path: file.webkitRelativePath || file.name })));
+    input.value = ''; // so picking the same file again fires `change`
+  });
+}
+$('files-clear').addEventListener('click', clearFiles);
+els.filesCopyAll.addEventListener('click', copyAllFiles);
+els.filesZip.addEventListener('click', saveZip);
+els.filesList.addEventListener('click', (e) => {
+  const button = e.target.closest('button[data-action]');
+  const f = button && fileFromRow(button);
+  if (!f) return;
+  if (button.dataset.action === 'copy') {
+    copyToClipboard(button, els.filesCopyStatus, f.result.output, `Copied ${f.path}`);
+  } else {
+    download(safeZipPath(f.path).split('/').pop(), f.result.output);
+  }
+});
+
+// The whole page takes file drops. Text drags are left to the browser.
+let dragDepth = 0;
+const isFileDrag = (e) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+document.addEventListener('dragenter', (e) => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault();
+  dragDepth++;
+  els.dropOverlay.hidden = false;
+});
+document.addEventListener('dragleave', (e) => {
+  if (!isFileDrag(e)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) els.dropOverlay.hidden = true;
+});
+document.addEventListener('dragover', (e) => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault(); // also stops the browser opening the file
+  e.dataTransfer.dropEffect = 'copy';
+});
+document.addEventListener('drop', (e) => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  els.dropOverlay.hidden = true;
+  enqueueFiles(collectDropped(e.dataTransfer));
+});
+
 const isEditable = (el) => Boolean(el) && (el.isContentEditable || /^(?:INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
 // ⌘/Ctrl+V outside an input pastes into the text box and scrubs it.
@@ -407,14 +813,14 @@ document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
     e.preventDefault();
     if (state.firstUsedMode === 'text') copyTextOutput();
-    // Files: copy all as one prompt, in Stage 4.
+    else if (state.firstUsedMode === 'files') copyAllFiles();
     return;
   }
   if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open]')) {
     const focusedRow = document.activeElement?.closest?.('.row')?.id;
     const target = focusedRow === 'text-row' ? 'text' : focusedRow === 'files-row' ? 'files' : state.firstUsedMode;
     if (target === 'text') clearText();
-    // Files: Stage 4.
+    else if (target === 'files') clearFiles();
   }
 });
 

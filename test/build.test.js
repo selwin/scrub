@@ -13,6 +13,8 @@ test('build is one offline file with a single working engine', () => {
   assert.doesNotMatch(html, /<(?:script|link|img|iframe)\b[^>]*\s(?:src|href)\s*=\s*["']?(?:[a-z]+:)?\/\//i, 'remote source');
   assert.ok(Buffer.byteLength(html) < 400_000, 'size budget');
   assert.equal(html.match(/function findSpans\b/g).length, 1, 'one copy of the engine');
+  const license = readFileSync(new URL('../node_modules/client-zip/LICENSE.txt', import.meta.url), 'utf8').trim();
+  assert.ok(html.includes(license), 'vendored library keeps its full license notice');
 
   const engine = /<script id="engine">([\s\S]*?)<\/script>/.exec(html)[1];
   const { findSpans, applySpans, createSession } = vm.runInNewContext(

@@ -47,6 +47,23 @@
   .ghost { border: 1px solid #EDEDED; font-size: 14px; }
   .dropzone { border: 2px dashed #C9C9C9; }
   .dropzone strong { color: #2A2A2A; font-size: 17px; }
+  #drop-stats { align-self: stretch; padding-top: 14px; border-top: 1px solid #E2E2E2; font-size: 13px; }
+  #files-row:not([data-has-output]) #files-output-card, #files-row[data-has-output] #files-ghost { display: none; }
+  /* About 8 rows, then the list scrolls so the drop zone beside it stays short. */
+  #files-list { margin: 0; padding: 8px 12px 12px; list-style: none; max-height: 416px; overflow: auto; }
+  .file-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 4px 4px 4px 16px; border-bottom: 1px solid #F1F1F1; font-size: 13px; }
+  .file-row:last-child { border-bottom: 0; }
+  /* Narrow screens: the name gets its own line, with size, count and actions below. */
+  @media (max-width: 600px) {
+    .file-row { flex-wrap: wrap; row-gap: 4px; padding: 8px 4px 8px 12px; }
+    .file-row .file-name { flex-basis: 100%; }
+  }
+  .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px ui-monospace, monospace; }
+  .file-size { color: #626262; }
+  .pill { padding: 4px 10px; border-radius: 40px; background: #FFF1E5; color: #8A3D00; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .file-row[data-status="skipped"], .file-row[data-status="error"] { color: #626262; }
+  .file-row[data-status="skipped"] .pill, .file-row[data-status="error"] .pill, .file-row[data-status="pending"] .pill { background: #F1F1F1; color: #4A4A4A; font-weight: 500; }
+  #drop-overlay { position: fixed; inset: 12px; z-index: 20; display: flex; align-items: center; justify-content: center; border: 3px dashed #FF800B; border-radius: 24px; background: rgba(255, 241, 229, 0.85); color: #8A3D00; font-size: 20px; pointer-events: none; }
 
   #summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 16px 20px; border-radius: 24px; background: #F1F1F1; font-size: 14px; }
   #summary-total { margin-right: 6px; font-weight: 600; }
@@ -93,15 +110,32 @@
     </div>
 
     <div class="row" id="files-row">
-      <div class="row-label">Files<span>drop to scrub</span></div>
+      <div class="row-label">Files<span id="files-label-note">drop to scrub</span></div>
       <div class="grid">
-        <section class="dropzone" aria-label="Drop files">
-          <strong>Drop files or a folder</strong>
-          <span>.log .txt .json .csv .env .yaml .sql and any other text file</span>
-          <!-- Wired up in Stage 4. -->
-          <button type="button" disabled>Browse files</button>
+        <section class="dropzone" aria-labelledby="drop-title">
+          <strong id="drop-title">Drop files or a folder</strong>
+          <span id="drop-hint">.log .txt .json .csv .env .yaml .sql and any other text file</span>
+          <div class="actions">
+            <button type="button" id="browse-files">Browse files</button>
+            <button type="button" id="browse-folder">Browse folder</button>
+          </div>
+          <input type="file" id="file-input" multiple hidden>
+          <input type="file" id="folder-input" webkitdirectory hidden>
+          <span id="drop-stats" hidden></span>
         </section>
-        <div class="ghost output"><strong>Sanitized files appear here</strong>each one ready to download, or all as a .zip</div>
+        <section class="card output" id="files-output-card" aria-labelledby="files-output-title">
+          <div class="card-head">
+            <div><strong id="files-output-title">Sanitized files</strong><span class="meta" id="files-meta"></span></div>
+            <div class="actions">
+              <button type="button" id="files-copy-all" aria-label="Copy all files as one prompt" title="Copy all as one prompt">Copy all</button>
+              <button type="button" id="files-zip" aria-label="Download all as zip" title="Download all (.zip)">Download .zip</button>
+              <button type="button" class="icon-btn" id="files-clear" aria-label="Remove all files" title="Clear (Esc)">×</button>
+            </div>
+          </div>
+          <div class="card-status" id="files-copy-status" role="status"></div>
+          <ul id="files-list" aria-label="Sanitized files"></ul>
+        </section>
+        <div class="ghost output" id="files-ghost"><strong>Sanitized files appear here</strong>each one ready to download, or all as a .zip</div>
       </div>
     </div>
   </main>
@@ -120,6 +154,7 @@
 
   <div id="announcer" class="visually-hidden" aria-live="polite"></div>
 </div>
+<div id="drop-overlay" hidden><strong>Drop to scrub</strong></div>
 <script id="engine">/*ENGINE*/</script>
 <script>/*APP*/</script>
 </body>
