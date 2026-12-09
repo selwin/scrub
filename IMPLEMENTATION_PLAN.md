@@ -33,8 +33,9 @@ The spec is `HANDOFF.md` (the brief) plus mockups 1–4; where they disagree, th
 ## Stage 5: Preview modal, Settings, Custom patterns, Shortcuts (barebones)
 **Goal**: preview dialog with ←/→, settings with live counts, custom patterns each run as their own `runSpans` request with a 2 s timeout and merged into the main request as detector matches.
 **Success Criteria**: focus returns on close; a runaway custom pattern is disabled with a notice and the session is untouched.
-**Tests**: browser checks.
-**Status**: Not Started
+**Tests**: `test/sanitizer.test.js` (custom patterns merge with built-ins; the two-step pipeline equals one step); browser checks.
+**Notes**: pattern *n* masks as `CUSTOM_n` (`[CUSTOM_1_1]`), so each has its own count. The timeout runs from when the worker starts a pattern, not from when it is queued. Paths get the custom-pattern pass in the worker before a file's status is final. Custom patterns never run on the main thread.
+**Status**: Complete
 
 ## Stage 6: Visual system
 **Goal**: match the mockups (tokens, fonts, Octicons, components, 390px layout).

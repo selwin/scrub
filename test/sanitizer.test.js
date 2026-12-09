@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { sanitize, createSession } from '../src/sanitizer.js';
+import { sanitize, createSession, findSpans } from '../src/sanitizer.js';
 import { ALL_TYPES } from '../src/detectors.js';
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -145,6 +145,9 @@ test('re-scrubbing output changes nothing', () => {
   });
   const outputs = [...STRUCTURED_CASES, ...HTTP_CASES].map(([name, , expected, opts]) => [name, expected, expected, opts]);
   runCases([...fixtures, ...outputs]);
+  // A custom pattern must not match inside the placeholders it produced.
+  const digits = { customPatterns: [{ source: '[0-9]+', type: 'CUSTOM_1' }] };
+  assert.equal(scrub(scrub('ref 123', digits), digits), 'ref [CUSTOM_1_1]');
 });
 
 // Windows line endings must mask exactly the same values.
@@ -245,4 +248,17 @@ test('regex safety: large and pathological inputs complete', () => {
   const r = spawnSync(process.execPath, [workload], { timeout: 30_000, encoding: 'utf8' });
   assert.equal(r.signal, null, 'timed out');
   assert.equal(r.status, 0, r.stderr);
+});
+
+test('custom patterns merge with built-in spans, in one step or two', () => {
+  const text = 'order=ORD-12345 token=ORD-99999abc ref ORD-12345 user=a@b.co';
+  const customPatterns = [{ source: 'ORD-\\d{5}', type: 'CUSTOM_1' }];
+  // A match inside a key-name value is masked with it, never twice, and an
+  // exact match keeps the key-name rule's type.
+  assert.equal(scrub(text, { customPatterns }), 'order=[CUSTOM_1_1] token=[TOKEN_1] ref [CUSTOM_1_1] user=[EMAIL_1]');
+  const exact = sanitize('password=sample', { customPatterns: [{ source: 'sample', type: 'CUSTOM_1' }] });
+  assert.deepEqual([exact.output, exact.replacementCountsByType], ['password=[PASSWORD_1]', { PASSWORD: 1 }]);
+  // The app runs each pattern alone (built-ins off), then passes its spans to the main run.
+  const extraMatches = findSpans(text, { enabledTypes: [], customPatterns });
+  assert.deepEqual(findSpans(text, { extraMatches }), findSpans(text, { customPatterns }));
 });

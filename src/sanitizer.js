@@ -659,16 +659,47 @@ function runDetectors(text, enabled, opts) {
   return matches;
 }
 
+// User patterns from the Custom patterns dialog, and spans an earlier
+// pattern-only run found (`extraMatches`), both as detector matches so
+// resolve() merges them with everything else and nothing is masked twice.
+// A match wholly inside a placeholder from an earlier scrub is skipped, so
+// re-scrubbing output leaves `[CUSTOM_1_1]` alone; one reaching past it is
+// kept and masks the placeholder with its surroundings.
+const CUSTOM_PRIORITY = 20;
+
+function customMatches(text, options) {
+  const matches = [];
+  const custom = (start, end, type) => ({ start, end, type, priority: CUSTOM_PRIORITY, custom: true });
+  const placeholders = options.customPatterns?.length
+    ? Array.from(text.matchAll(EXISTING_PLACEHOLDER), (m) => [m.index, m.index + m[0].length])
+    : [];
+  for (const { source, type } of options.customPatterns ?? []) {
+    let p = 0; // matches come in order, so one pass over the placeholders
+    for (const m of text.matchAll(new RegExp(source, 'g'))) {
+      if (!m[0]) continue;
+      const start = m.index;
+      const end = start + m[0].length;
+      while (p < placeholders.length && placeholders[p][1] <= start) p++;
+      if (p < placeholders.length && placeholders[p][0] <= start && end <= placeholders[p][1]) continue;
+      matches.push(custom(start, end, type));
+    }
+  }
+  for (const [start, end, type] of options.extraMatches ?? []) matches.push(custom(start, end, type));
+  return matches;
+}
+
 // ---------- resolution ----------
 
 // Returns sorted, non-overlapping [start, end, type] spans to mask.
-// - A detector match with exactly a located value's range names its type (`Bearer <jwt>` → JWT).
+// - A built-in detector match with exactly a located value's range names its type
+//   (`Bearer <jwt>` → JWT). A custom match doesn't: the key-name rule ranks above it.
 // - Anything overlapping a located value is masked with it, as one span of the longest
 //   located value's type, so no fragment of a sensitive value is exposed.
 // - Otherwise overlapping detector matches merge, labelled by the highest priority.
 function resolve(locatorSpans, detectorMatches, enabled) {
   const exact = new Map();
   for (const d of detectorMatches) {
+    if (d.custom) continue;
     const key = `${d.start}:${d.end}`;
     if (!exact.has(key) || d.priority > exact.get(key).priority) exact.set(key, d);
   }
@@ -705,12 +736,13 @@ function resolve(locatorSpans, detectorMatches, enabled) {
 export function findSpans(text, options = {}) {
   const enabled = new Set(options.enabledTypes ?? DEFAULT_ENABLED_TYPES);
   const opts = { includePrivateIps: Boolean(options.includePrivateIps) };
-  // options.customPatterns is wired in with the worker in Stage 5.
+  const custom = customMatches(text, options);
+  if (!enabled.size) return resolve([], custom, enabled); // a custom-pattern-only run
 
   const headers = locateHeaders(text);
   const urlSpans = locateUrls(text);
   const pairs = locatePairs(text, headers.regions, urlSpans.filter((s) => s.delegable), enabled);
-  const detectorMatches = runDetectors(text, enabled, opts).concat(pairs.entropyMatches);
+  const detectorMatches = runDetectors(text, enabled, opts).concat(pairs.entropyMatches, custom);
   const located = [...headers.spans, ...urlSpans.filter((s) => !s.redacted), ...pairs.spans];
   return resolve(located, detectorMatches, enabled);
 }

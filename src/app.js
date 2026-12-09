@@ -5,6 +5,10 @@ const PREVIEW_MAX_LINES = 2000;
 const PREVIEW_MAX_CHARS = 200_000;
 const INPUT_DEBOUNCE_MS = 150;
 const COPIED_FEEDBACK_MS = 1500;
+const CUSTOM_PATTERN_TIMEOUT_MS = 2000;
+const MAX_PATTERN_LENGTH = 500;
+const SETTINGS_KEY = 'scrub.settings';
+const PATTERNS_KEY = 'scrub.patterns';
 const LLM_NOTE = 'Sensitive values were replaced with placeholders like [EMAIL_1]; the same placeholder always refers to the same value.';
 const TYPE_LABELS = {
   EMAIL: 'Email', PHONE: 'Phone', NIK: 'NIK', NPWP: 'NPWP', CARD: 'Card', JWT: 'JWT', TOKEN: 'Token',
@@ -19,6 +23,7 @@ const $ = (id) => document.getElementById(id);
 
 function workerMain() {
   self.onmessage = ({ data: { id, text, opts } }) => {
+    self.postMessage({ id, started: true });
     try {
       self.postMessage({ id, spans: findSpans(text, opts) });
     } catch (err) {
@@ -57,6 +62,11 @@ function useMainThread() {
 }
 
 function runOnMainThread(req) {
+  // A user's pattern can't be stopped on the main thread, so it never runs there.
+  if (req.opts.customPatterns?.length) {
+    req.reject(Object.assign(new Error('Custom patterns need the background worker'), { needsWorker: true }));
+    return;
+  }
   try {
     req.resolve(findSpans(req.text, req.opts));
   } catch (err) {
@@ -74,6 +84,15 @@ function onWorkerMessage({ data }) {
   }
   const req = engine.pending.get(data.id);
   if (!req) return;
+  if (data.started) {
+    // The timeout runs from when the worker starts this request, not from when
+    // it was queued, so waiting behind another file never counts against it.
+    // The error names the request that timed out; the others reject with it too.
+    if (req.timeoutMs) {
+      req.timer = setTimeout(() => restartWorker(Object.assign(new Error('Timed out'), { opts: req.opts }), false), req.timeoutMs);
+    }
+    return;
+  }
   engine.pending.delete(data.id);
   clearTimeout(req.timer);
   req.resolve(data.spans);
@@ -100,14 +119,13 @@ function restartWorker(err, fallBack) {
 // replaced and every pending request rejects.
 function runSpans(text, opts, timeoutMs) {
   return new Promise((resolve, reject) => {
-    const req = { text, opts, resolve, reject, timer: 0 };
+    const req = { text, opts, resolve, reject, timeoutMs, timer: 0 };
     if (!engine.worker) {
       runOnMainThread(req);
       return;
     }
     const id = engine.nextId++;
     engine.pending.set(id, req);
-    if (timeoutMs) req.timer = setTimeout(() => restartWorker(new Error('Timed out'), false), timeoutMs);
     engine.worker.postMessage({ id, text, opts });
   });
 }
@@ -117,7 +135,59 @@ if (!engine.worker) useMainThread();
 
 // ---------- state ----------
 
-const settings = { enabledTypes: DEFAULT_ENABLED_TYPES, includePrivateIps: false, llmNote: true };
+// Only rule on/off settings are stored, plus custom patterns when the user
+// ticks "Remember"; never content or placeholder maps.
+function loadStored(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key));
+  } catch {
+    return null;
+  }
+}
+
+function store(key, value) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Storage blocked: settings last for this tab only.
+  }
+}
+
+const storedSettings = loadStored(SETTINGS_KEY) ?? {};
+const settings = {
+  enabledTypes: Array.isArray(storedSettings.enabledTypes)
+    ? ALL_TYPES.filter((t) => storedSettings.enabledTypes.includes(t))
+    : [...DEFAULT_ENABLED_TYPES],
+  includePrivateIps: storedSettings.includePrivateIps === true,
+  llmNote: storedSettings.llmNote !== false,
+  savePatterns: storedSettings.savePatterns === true,
+};
+const saveSettings = () => store(SETTINGS_KEY, settings);
+
+function validatePattern(source) {
+  if (!source) return 'Enter a pattern.';
+  if (source.length > MAX_PATTERN_LENGTH) return `Patterns are limited to ${MAX_PATTERN_LENGTH} characters.`;
+  try {
+    new RegExp(source, 'g'); // compiling is safe; only matching can run away
+  } catch (err) {
+    return `Not a valid pattern: ${err.message}`;
+  }
+  return null;
+}
+
+// Entries are { id, source, enabled }; pattern n masks its matches as CUSTOM_n.
+const patterns = { list: [], nextId: 1 };
+if (settings.savePatterns) {
+  const saved = loadStored(PATTERNS_KEY);
+  patterns.list = (Array.isArray(saved) ? saved : [])
+    .filter((p) => Number.isInteger(p?.id) && typeof p.source === 'string' && !validatePattern(p.source))
+    .map((p) => ({ id: p.id, source: p.source, enabled: p.enabled !== false }));
+  patterns.nextId = Math.max(0, ...patterns.list.map((p) => p.id)) + 1;
+}
+const savePatterns = () => store(PATTERNS_KEY, settings.savePatterns ? patterns.list : null);
+const patternType = (p) => `CUSTOM_${p.id}`;
+const typeLabel = (type) => TYPE_LABELS[type] ?? type.replace(/^CUSTOM_(\d+)$/, 'Custom $1');
 
 const state = {
   session: createSession(),
@@ -135,6 +205,7 @@ const state = {
   filesReading: 0, // batches accepted but still being read
   filesRunStarted: 0,
   filesStats: { bytes: 0, ms: 0 }, // over all listed files, so the two always match
+  totals: {}, // masked counts by type, text and files together
   lastScrubMs: null,
 };
 
@@ -152,6 +223,31 @@ const els = {
   download: $('text-download'),
   summary: $('summary'),
   announcer: $('announcer'),
+  notice: $('notice'),
+  previewDialog: $('preview-dialog'),
+  pvTitle: $('pv-title'),
+  pvMeta: $('pv-meta'),
+  pvMasked: $('pv-masked'),
+  pvDownload: $('pv-download'),
+  pvCopy: $('pv-copy'),
+  pvStatus: $('pv-status'),
+  pvBody: $('pv-body'),
+  pvShowAll: $('pv-show-all'),
+  pvPosition: $('pv-position'),
+  pvPrev: $('pv-prev'),
+  pvNext: $('pv-next'),
+  rulesDialog: $('rules-dialog'),
+  rulesList: $('rules-list'),
+  optPrivateIps: $('opt-private-ips'),
+  optLlmNote: $('opt-llm-note'),
+  patternsDialog: $('patterns-dialog'),
+  patternForm: $('pattern-form'),
+  patternInput: $('pattern-input'),
+  patternError: $('pattern-error'),
+  patternsList: $('patterns-list'),
+  patternsEmpty: $('patterns-empty'),
+  optSavePatterns: $('opt-save-patterns'),
+  shortcutsDialog: $('shortcuts-dialog'),
   filesRow: $('files-row'),
   filesLabelNote: $('files-label-note'),
   dropTitle: $('drop-title'),
@@ -169,6 +265,53 @@ const els = {
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+
+// ---------- custom patterns in the scrub pipeline ----------
+
+const activePatterns = () => patterns.list.filter((p) => p.enabled);
+const NO_WORKER_NOTICE = 'Custom patterns were switched off: this browser blocked the background worker they need.';
+
+// Built-in spans plus each enabled custom pattern's. Each pattern runs alone,
+// built-ins off, in its own timed worker request, so a runaway one is stopped
+// and switched off; its spans then join the main request as detector matches.
+// `where` names the input in the notice: "pasted text" or a sanitized path.
+async function findAllSpans(text, where) {
+  let active = activePatterns();
+  if (active.length && !engine.worker) {
+    disablePatterns(active, NO_WORKER_NOTICE);
+    active = [];
+  }
+  let extraMatches = [];
+  for (const p of active) {
+    const opts = { enabledTypes: [], customPatterns: [{ source: p.source, type: patternType(p) }] };
+    try {
+      extraMatches = extraMatches.concat(await runSpans(text, opts, CUSTOM_PATTERN_TIMEOUT_MS));
+    } catch (err) {
+      if (err.opts === opts) disablePatterns([p], `Custom pattern '${p.source}' was switched off: it took too long on ${where}.`);
+      else if (err.needsWorker) disablePatterns(active, NO_WORKER_NOTICE);
+      throw err;
+    }
+  }
+  return runSpans(text, { ...scrubOpts(), extraMatches });
+}
+
+// A timeout restarts the worker, failing every request in flight, so after
+// switching the patterns off everything is scrubbed again (once).
+let rescrubQueued = false;
+function disablePatterns(list, message) {
+  const live = list.filter((p) => p.enabled);
+  if (!live.length) return;
+  for (const p of live) p.enabled = false;
+  savePatterns();
+  announce(message, els.notice);
+  renderPatternsList();
+  if (rescrubQueued) return;
+  rescrubQueued = true;
+  setTimeout(() => {
+    rescrubQueued = false;
+    rescrubAll();
+  });
+}
 
 // ---------- text row ----------
 
@@ -202,7 +345,7 @@ async function scrubText() {
   const started = performance.now();
   let spans;
   try {
-    spans = await runSpans(text, scrubOpts());
+    spans = await findAllSpans(text, 'pasted text');
   } catch (err) {
     if (gen !== state.textGeneration) return;
     // No output is better than output that doesn't match the input.
@@ -256,6 +399,13 @@ function previewEnd(output) {
   return end;
 }
 
+function placeholderSpan(text) {
+  const span = document.createElement('span');
+  span.className = 'ph';
+  span.textContent = text;
+  return span;
+}
+
 // Renders output with placeholder spans; returns whether it was truncated.
 function renderOutput(pre, { output, segments }, showAll) {
   let end = showAll ? output.length : previewEnd(output);
@@ -264,11 +414,7 @@ function renderOutput(pre, { output, segments }, showAll) {
   for (const [start, stop] of segments) {
     if (start >= end) break;
     end = Math.max(end, stop); // never cut a placeholder in half
-    frag.append(output.slice(cursor, start));
-    const span = document.createElement('span');
-    span.className = 'ph';
-    span.textContent = output.slice(start, stop);
-    frag.append(span);
+    frag.append(output.slice(cursor, start), placeholderSpan(output.slice(start, stop)));
     cursor = stop;
   }
   frag.append(output.slice(cursor, end));
@@ -329,12 +475,17 @@ function scrubPath(f) {
   f.pathCounts = replacementCountsByType;
 }
 
+// Every entry goes through the loop, skipped ones too. With custom patterns
+// on, the path can only be masked in the worker, so until then the row shows
+// a neutral label ("File 2") instead of a partly masked path.
 function resetFile(f) {
-  scrubPath(f);
-  const reason = f.readError ?? (f.size > MAX_FILE_BYTES ? 'large' : null);
-  Object.assign(f, { status: reason ? 'skipped' : 'pending', reason, result: null });
+  if (activePatterns().length) Object.assign(f, { path: null, pathCounts: {} });
+  else scrubPath(f);
+  Object.assign(f, { status: 'pending', reason: null, result: null });
   updateFileRow(f);
 }
+
+const fileLabel = (f) => f.path ?? f.label;
 
 // Claims the files row at once and adds the batch when it is read, in the
 // order batches arrived, even if a folder walk finishes after a later batch.
@@ -362,6 +513,7 @@ function addFiles(items) {
   for (const { file, path, readError } of items) {
     const f = { id: nextFileId++, file, rawPath: path, size: file?.size ?? 0, readError, el: null };
     state.files.push(f);
+    f.label = `File ${state.files.length}`;
     resetFile(f);
   }
   processFiles();
@@ -401,6 +553,23 @@ async function scrubFile(f, gen) {
   const settle = (fields) => {
     if (current()) Object.assign(f, fields);
   };
+  if (f.path === null) {
+    // The whole-path rule, with every enabled rule and custom pattern.
+    try {
+      const spans = await findAllSpans(f.rawPath, f.label);
+      if (!current()) return;
+      const { output, replacementCountsByType } = applySpans(f.rawPath, spans, state.session);
+      Object.assign(f, { path: output, pathCounts: replacementCountsByType });
+    } catch (err) {
+      settle({ status: 'error', reason: `Scrub failed: ${err.message}` });
+      return;
+    }
+  }
+  const skip = f.readError ?? (f.size > MAX_FILE_BYTES ? 'large' : null);
+  if (skip) {
+    settle({ status: 'skipped', reason: skip });
+    return;
+  }
   let bytes;
   try {
     // Sniff the start first, so a binary file of up to 50 MB is never loaded whole.
@@ -422,7 +591,7 @@ async function scrubFile(f, gen) {
   bytes = null;
   let spans;
   try {
-    spans = await runSpans(text, scrubOpts());
+    spans = await findAllSpans(text, f.path);
   } catch (err) {
     settle({ status: 'error', reason: `Scrub failed: ${err.message}` });
     return;
@@ -461,13 +630,14 @@ function updateFileRow(f) {
     els.filesList.append(f.el);
   }
   f.el.dataset.status = f.status;
-  const name = textSpan('file-name', f.path);
-  name.title = f.path;
+  const name = textSpan('file-name', fileLabel(f));
+  name.title = fileLabel(f);
   const parts = [name];
   if (f.status === 'done') {
     parts.push(
       textSpan('file-size', formatBytes(f.size)),
       textSpan('pill', `${maskedCount(f.result.replacementCountsByType).toLocaleString()} masked`),
+      fileButton('preview', 'Preview', `Preview ${f.path}`),
       fileButton('copy', 'Copy', `Copy sanitized ${f.path}`),
       fileButton('download', 'Download', `Download sanitized ${f.path}`),
     );
@@ -540,6 +710,8 @@ function fileFromRow(target) {
   const id = Number(target.closest('.file-row')?.dataset.id);
   return state.files.find((f) => f.id === id && f.status === 'done');
 }
+
+const downloadFile = (f) => download(safeZipPath(f.path).split('/').pop(), f.result.output);
 
 function copyAllFiles() {
   const done = doneFiles();
@@ -630,10 +802,12 @@ function renderSummary() {
   $('summary-chips').replaceChildren(...types.map((type) => {
     const chip = document.createElement('span');
     chip.className = 'chip';
-    chip.textContent = `${TYPE_LABELS[type] ?? type} ${totals[type].toLocaleString()}`;
+    chip.textContent = `${typeLabel(type)} ${totals[type].toLocaleString()}`;
     return chip;
   }));
   $('summary-note').hidden = settings.includePrivateIps;
+  state.totals = totals;
+  updateCounts();
   $('timing').textContent = state.lastScrubMs === null ? '' : ` · Scrubbed in ${state.lastScrubMs} ms`;
 }
 
@@ -644,6 +818,7 @@ function render() {
   renderTextRow();
   renderFilesRow();
   renderSummary();
+  if (els.previewDialog.open) renderPreviewPosition();
 }
 
 // ---------- copy, download, announce ----------
@@ -720,6 +895,263 @@ function download(name, content, type = 'text/plain;charset=utf-8') {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+// ---------- dialogs ----------
+
+// Native modal dialogs: the page behind is inert, Esc closes them, and the
+// page scroll stays locked while any is open.
+function openDialog(dialog) {
+  document.documentElement.classList.add('modal-open');
+  dialog.showModal();
+}
+
+for (const dialog of document.querySelectorAll('dialog')) {
+  dialog.addEventListener('close', () => {
+    if (!document.querySelector('dialog[open]')) document.documentElement.classList.remove('modal-open');
+  });
+  // The dialog has no padding, so only a backdrop click targets it directly.
+  dialog.addEventListener('click', (e) => {
+    if (e.target === dialog) dialog.close();
+  });
+  for (const button of dialog.querySelectorAll('[data-close]')) button.addEventListener('click', () => dialog.close());
+}
+
+// Live counts in the settings dialogs, from the summary's totals.
+function updateCounts() {
+  for (const el of document.querySelectorAll('[data-count-for]')) {
+    el.textContent = `${(state.totals[el.dataset.countFor] ?? 0).toLocaleString()} masked`;
+  }
+}
+
+function countSpan(type) {
+  const span = textSpan('count', '');
+  span.dataset.countFor = type;
+  return span;
+}
+
+function checkboxLabel(checked, text, data) {
+  const label = document.createElement('label');
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.checked = checked;
+  Object.assign(box.dataset, data);
+  label.append(box, text);
+  return label;
+}
+
+// ----- preview -----
+
+const preview = { id: null, showAll: false };
+const previewedFile = () => state.files.find((f) => f.id === preview.id && f.status === 'done');
+const lineCount = (output) => countLines(output) - (output.endsWith('\n') ? 1 : 0);
+
+// One block per line, so CSS can number them. Placeholders never contain a
+// newline, so each one sits inside a single line.
+function renderLines(container, { output, segments }, end) {
+  if (end === output.length && output.endsWith('\n')) end--;
+  const frag = document.createDocumentFragment();
+  let seg = 0;
+  for (let start = 0; ; ) {
+    let stop = output.indexOf('\n', start);
+    if (stop === -1 || stop > end) stop = end;
+    const line = document.createElement('div');
+    line.className = 'line';
+    let cursor = start;
+    for (; seg < segments.length && segments[seg][0] < stop; seg++) {
+      const [s, e] = segments[seg];
+      line.append(output.slice(cursor, s), placeholderSpan(output.slice(s, e)));
+      cursor = e;
+    }
+    line.append(output.slice(cursor, stop));
+    frag.append(line);
+    if (stop >= end) break;
+    start = stop + 1;
+  }
+  container.replaceChildren(frag);
+}
+
+function renderPreview() {
+  const f = previewedFile();
+  if (!f) {
+    els.previewDialog.close();
+    return;
+  }
+  const { output, replacementCountsByType } = f.result;
+  els.pvTitle.textContent = f.path;
+  els.pvMeta.textContent = `${formatBytes(f.size)} · ${plural(lineCount(output), 'line')}`;
+  els.pvMasked.textContent = `${maskedCount(replacementCountsByType).toLocaleString()} masked`;
+  els.pvDownload.setAttribute('aria-label', `Download sanitized ${f.path}`);
+  els.pvCopy.setAttribute('aria-label', `Copy sanitized ${f.path} for LLM`);
+  resetCopyFeedback(els.pvCopy, els.pvStatus);
+  // The first 2,000 lines or 200,000 characters, like the text row, with Show all.
+  const end = preview.showAll ? output.length : previewEnd(output);
+  renderLines(els.pvBody, f.result, end);
+  els.pvBody.scrollTop = 0;
+  els.pvShowAll.hidden = end >= output.length;
+  renderPreviewPosition();
+}
+
+function renderPreviewPosition() {
+  const list = doneFiles();
+  const index = list.findIndex((f) => f.id === preview.id);
+  els.pvPosition.textContent = `File ${index + 1} of ${list.length} · use ← → to switch`;
+  els.pvPrev.disabled = index <= 0;
+  els.pvNext.disabled = index === list.length - 1;
+}
+
+function openPreview(f) {
+  Object.assign(preview, { id: f.id, showAll: false });
+  renderPreview();
+  openDialog(els.previewDialog);
+}
+
+function movePreview(step) {
+  const list = doneFiles();
+  const next = list[list.findIndex((f) => f.id === preview.id) + step];
+  if (!next) return;
+  Object.assign(preview, { id: next.id, showAll: false });
+  renderPreview();
+}
+
+function copyPreviewedFile() {
+  const f = previewedFile();
+  if (f) copyToClipboard(els.pvCopy, els.pvStatus, f.result.output, `Copied ${f.path}`);
+}
+
+els.previewDialog.addEventListener('keydown', (e) => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    e.preventDefault();
+    movePreview(e.key === 'ArrowLeft' ? -1 : 1);
+  }
+});
+// Fires after the browser's own focus restore, so focus lands on the Preview
+// button of the file shown last, which may not be the one that opened it.
+els.previewDialog.addEventListener('close', () => {
+  state.files.find((f) => f.id === preview.id)?.el?.querySelector('[data-action="preview"]')?.focus();
+  preview.id = null;
+  els.pvBody.replaceChildren(); // a large preview shouldn't stay in the DOM
+});
+els.pvPrev.addEventListener('click', () => movePreview(-1));
+els.pvNext.addEventListener('click', () => movePreview(1));
+els.pvCopy.addEventListener('click', copyPreviewedFile);
+els.pvDownload.addEventListener('click', () => {
+  const f = previewedFile();
+  if (f) downloadFile(f);
+});
+els.pvShowAll.addEventListener('click', () => {
+  preview.showAll = true;
+  renderPreview();
+});
+
+// ----- rules -----
+
+function renderRulesDialog() {
+  els.rulesList.replaceChildren(...ALL_TYPES.map((type) => {
+    const li = document.createElement('li');
+    const text = type === 'NAME' ? 'Name (rough heuristic)' : typeLabel(type);
+    li.append(checkboxLabel(settings.enabledTypes.includes(type), text, { type }), countSpan(type));
+    return li;
+  }));
+  els.optPrivateIps.checked = settings.includePrivateIps;
+  els.optLlmNote.checked = settings.llmNote;
+  updateCounts();
+}
+
+$('open-rules').addEventListener('click', () => {
+  renderRulesDialog();
+  openDialog(els.rulesDialog);
+});
+els.rulesList.addEventListener('change', (e) => {
+  const { type } = e.target.dataset;
+  settings.enabledTypes = ALL_TYPES.filter((t) => (t === type ? e.target.checked : settings.enabledTypes.includes(t)));
+  saveSettings();
+  rescrubAll();
+});
+els.optPrivateIps.addEventListener('change', () => {
+  settings.includePrivateIps = els.optPrivateIps.checked;
+  saveSettings();
+  rescrubAll();
+});
+// The note is added at copy time, so no rescan.
+els.optLlmNote.addEventListener('change', () => {
+  settings.llmNote = els.optLlmNote.checked;
+  saveSettings();
+});
+
+// ----- custom patterns -----
+
+function renderPatternsList() {
+  els.patternsEmpty.hidden = patterns.list.length > 0;
+  els.patternsList.replaceChildren(...patterns.list.map((p) => {
+    const li = document.createElement('li');
+    const code = document.createElement('code');
+    code.textContent = p.source;
+    const label = checkboxLabel(p.enabled, `${typeLabel(patternType(p))}: `, { id: p.id });
+    label.append(code);
+    const remove = fileButton('remove', 'Remove', `Remove pattern ${p.source}`);
+    remove.dataset.id = p.id;
+    li.append(label, countSpan(patternType(p)), remove);
+    return li;
+  }));
+  els.optSavePatterns.checked = settings.savePatterns;
+  updateCounts();
+}
+
+$('open-patterns').addEventListener('click', () => {
+  els.patternError.textContent = '';
+  renderPatternsList();
+  openDialog(els.patternsDialog);
+});
+els.patternForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const source = els.patternInput.value; // as typed: a space can be part of a pattern
+  const error = validatePattern(source) ?? (patterns.list.some((p) => p.source === source) ? 'That pattern is already in the list.' : null);
+  els.patternError.textContent = error ?? '';
+  if (error) return;
+  patterns.list.push({ id: patterns.nextId++, source, enabled: true });
+  els.patternInput.value = '';
+  savePatterns();
+  renderPatternsList();
+  rescrubAll();
+});
+els.patternsList.addEventListener('change', (e) => {
+  const p = patterns.list.find((x) => x.id === Number(e.target.dataset.id));
+  if (!p) return;
+  p.enabled = e.target.checked;
+  savePatterns();
+  rescrubAll();
+});
+els.patternsList.addEventListener('click', (e) => {
+  const button = e.target.closest('button[data-action="remove"]');
+  if (!button) return;
+  patterns.list = patterns.list.filter((p) => p.id !== Number(button.dataset.id));
+  savePatterns();
+  renderPatternsList();
+  els.patternInput.focus(); // the removed button took focus with it
+  rescrubAll();
+});
+els.optSavePatterns.addEventListener('change', () => {
+  settings.savePatterns = els.optSavePatterns.checked;
+  saveSettings();
+  savePatterns();
+});
+
+// ----- shortcuts -----
+
+$('open-shortcuts').addEventListener('click', () => openDialog(els.shortcutsDialog));
+$('shortcuts-list').replaceChildren(...[
+  [isMac ? '⌘V' : 'Ctrl+V', 'Paste anywhere on the page to scrub it'],
+  [isMac ? '⌘⇧C' : 'Ctrl+Shift+C', 'Copy the top row (files: all as one prompt), or the file being previewed'],
+  ['Esc', 'Close a dialog; otherwise clear the focused row, or the top row'],
+  ['← →', 'Previous or next file in the preview'],
+].flatMap(([keys, what]) => {
+  const dt = document.createElement('dt');
+  const dd = document.createElement('dd');
+  dt.textContent = keys;
+  dd.textContent = what;
+  return [dt, dd];
+}));
+
 // ---------- events ----------
 
 els.input.addEventListener('input', (e) => {
@@ -763,11 +1195,9 @@ els.filesList.addEventListener('click', (e) => {
   const button = e.target.closest('button[data-action]');
   const f = button && fileFromRow(button);
   if (!f) return;
-  if (button.dataset.action === 'copy') {
-    copyToClipboard(button, els.filesCopyStatus, f.result.output, `Copied ${f.path}`);
-  } else {
-    download(safeZipPath(f.path).split('/').pop(), f.result.output);
-  }
+  if (button.dataset.action === 'preview') openPreview(f);
+  else if (button.dataset.action === 'copy') copyToClipboard(button, els.filesCopyStatus, f.result.output, `Copied ${f.path}`);
+  else downloadFile(f);
 });
 
 // The whole page takes file drops. Text drags are left to the browser.
@@ -812,7 +1242,9 @@ document.addEventListener('paste', (e) => {
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
     e.preventDefault();
-    if (state.firstUsedMode === 'text') copyTextOutput();
+    if (els.previewDialog.open) copyPreviewedFile();
+    else if (document.querySelector('dialog[open]')) return;
+    else if (state.firstUsedMode === 'text') copyTextOutput();
     else if (state.firstUsedMode === 'files') copyAllFiles();
     return;
   }

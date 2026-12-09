@@ -63,6 +63,43 @@
   .pill { padding: 4px 10px; border-radius: 40px; background: #FFF1E5; color: #8A3D00; font-size: 12px; font-weight: 600; white-space: nowrap; }
   .file-row[data-status="skipped"], .file-row[data-status="error"] { color: #626262; }
   .file-row[data-status="skipped"] .pill, .file-row[data-status="error"] .pill, .file-row[data-status="pending"] .pill { background: #F1F1F1; color: #4A4A4A; font-weight: 500; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+  .header-nav { display: flex; flex-wrap: wrap; gap: 8px; }
+  .notice { padding: 12px 20px; border-radius: 16px; background: #FFF1E5; color: #8A3D00; font-size: 14px; }
+  .notice:empty { display: none; }
+  .mono { font-family: ui-monospace, monospace; }
+  html.modal-open { overflow: hidden; }
+  /* The dialog has no padding, so a click on the backdrop targets the <dialog> itself. */
+  dialog { padding: 0; border: 0; border-radius: 24px; width: min(960px, calc(100vw - 32px)); max-height: calc(100vh - 48px); color: #2A2A2A; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.25); }
+  dialog::backdrop { background: rgba(42, 42, 42, 0.55); }
+  #rules-dialog, #patterns-dialog, #shortcuts-dialog { width: min(560px, calc(100vw - 32px)); }
+  .dialog-inner { display: flex; flex-direction: column; max-height: calc(100vh - 48px); }
+  .dialog-head, .dialog-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px 8px 24px; }
+  .dialog-head { border-bottom: 1px solid #E2E2E2; }
+  .dialog-foot { border-top: 1px solid #E2E2E2; font-size: 13px; color: #626262; }
+  .dialog-head h2 { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+  .dialog-title { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-width: 0; font-size: 13px; }
+  .dialog-title .meta { color: #626262; }
+  .dialog-body { padding: 16px 24px 24px; overflow: auto; font-size: 14px; }
+  .hint { margin: 0 0 12px; color: #626262; font-size: 13px; }
+  /* One block per line, numbered with a CSS counter; wrapped lines stay indented. */
+  .code { flex: 1; min-height: 0; max-height: 70vh; overflow: auto; padding: 20px 24px; background: #FAFAFA; font: 13px/24px ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; counter-reset: line; }
+  .line { min-height: 24px; padding-left: 5ch; }
+  .line::before { counter-increment: line; content: counter(line); display: inline-block; width: 4ch; margin-left: -5ch; margin-right: 1ch; text-align: right; color: #767676; }
+  #pv-show-all { margin: 12px 24px; align-self: flex-start; }
+  .option-list { margin: 0 0 16px; padding: 0; list-style: none; }
+  .option-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; border-bottom: 1px solid #F1F1F1; }
+  .option-list label, .save-patterns { display: flex; align-items: center; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
+  .option-list input[type="checkbox"], .save-patterns input { width: 18px; height: 18px; flex: none; }
+  .count { flex: none; color: #626262; font-size: 13px; }
+  .pattern-form { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+  .pattern-input-row { display: flex; gap: 8px; }
+  .pattern-input-row input { flex: 1; min-width: 0; min-height: 40px; padding: 0 12px; border: 1px solid #C9C9C9; border-radius: 12px; font-size: 13px; }
+  .error { color: #B3261E; font-size: 13px; }
+  .error:empty { display: none; }
+  .shortcuts { display: grid; grid-template-columns: max-content 1fr; gap: 10px 16px; margin: 0; }
+  .shortcuts dt { font: 13px ui-monospace, monospace; }
+  .shortcuts dd { margin: 0; color: #626262; }
   #drop-overlay { position: fixed; inset: 12px; z-index: 20; display: flex; align-items: center; justify-content: center; border: 3px dashed #FF800B; border-radius: 24px; background: rgba(255, 241, 229, 0.85); color: #8A3D00; font-size: 20px; pointer-events: none; }
 
   #summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 16px 20px; border-radius: 24px; background: #F1F1F1; font-size: 14px; }
@@ -77,10 +114,19 @@
 <body>
 <div class="page">
   <header>
-    <div class="logo">scrub</div>
+    <div class="topbar">
+      <div class="logo">scrub</div>
+      <nav class="header-nav" aria-label="Settings and help">
+        <button type="button" id="open-rules">Rules</button>
+        <button type="button" id="open-patterns">Custom patterns</button>
+        <button type="button" id="open-shortcuts">Shortcuts</button>
+      </nav>
+    </div>
     <h1>Paste it. Scrub it. Ship it to the LLM.</h1>
     <p class="intro">Personal data, keys and tokens are swapped for stable placeholders, so the model can still follow the bug without seeing the secret.</p>
   </header>
+
+  <div id="notice" class="notice" role="status"></div>
 
   <main id="rows" data-state="empty">
     <div class="row" id="text-row">
@@ -155,6 +201,83 @@
   <div id="announcer" class="visually-hidden" aria-live="polite"></div>
 </div>
 <div id="drop-overlay" hidden><strong>Drop to scrub</strong></div>
+
+<dialog id="preview-dialog" aria-labelledby="pv-title" aria-modal="true">
+  <div class="dialog-inner">
+    <div class="dialog-head">
+      <div class="dialog-title">
+        <h2 id="pv-title" class="mono"></h2>
+        <span class="meta" id="pv-meta"></span>
+        <span class="pill" id="pv-masked"></span>
+      </div>
+      <div class="actions">
+        <button type="button" id="pv-download" title="Download">Download</button>
+        <button type="button" id="pv-copy">Copy</button>
+        <button type="button" class="icon-btn" data-close aria-label="Close preview" title="Close (Esc)">×</button>
+      </div>
+    </div>
+    <div class="card-status" id="pv-status" role="status"></div>
+    <div class="code" id="pv-body" tabindex="0" aria-label="Sanitized content"></div>
+    <button type="button" id="pv-show-all" hidden>Show all</button>
+    <div class="dialog-foot">
+      <span id="pv-position"></span>
+      <div class="actions">
+        <button type="button" class="icon-btn" id="pv-prev" aria-label="Previous file" title="Previous file (←)">‹</button>
+        <button type="button" class="icon-btn" id="pv-next" aria-label="Next file" title="Next file (→)">›</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="rules-dialog" aria-labelledby="rules-title" aria-modal="true">
+  <div class="dialog-inner">
+    <div class="dialog-head">
+      <h2 id="rules-title">Rules</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close rules" title="Close (Esc)">×</button>
+    </div>
+    <div class="dialog-body">
+      <p class="hint">Changing a rule scrubs everything again. Values already masked keep their placeholders.</p>
+      <ul class="option-list" id="rules-list"></ul>
+      <ul class="option-list">
+        <li><label><input type="checkbox" id="opt-private-ips">Mask private IPs too (10.x, 192.168.x, loopback, link-local)</label></li>
+        <li><label><input type="checkbox" id="opt-llm-note">Add the placeholder note when copying for an LLM</label></li>
+      </ul>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="patterns-dialog" aria-labelledby="patterns-title" aria-modal="true">
+  <div class="dialog-inner">
+    <div class="dialog-head">
+      <h2 id="patterns-title">Custom patterns</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close custom patterns" title="Close (Esc)">×</button>
+    </div>
+    <div class="dialog-body">
+      <p class="hint">JavaScript regular expressions. Pattern <em>n</em> masks its matches as <code>[CUSTOM_n_…]</code>. A pattern that runs longer than 2 seconds on one input is switched off.</p>
+      <form id="pattern-form" class="pattern-form" novalidate>
+        <label for="pattern-input">Pattern</label>
+        <div class="pattern-input-row">
+          <input id="pattern-input" class="mono" type="text" spellcheck="false" autocomplete="off" placeholder="ORD-\d{6}" aria-describedby="pattern-error">
+          <button type="submit">Add</button>
+        </div>
+        <div id="pattern-error" class="error" role="alert"></div>
+      </form>
+      <p class="hint" id="patterns-empty">No custom patterns yet.</p>
+      <ul class="option-list" id="patterns-list"></ul>
+      <label class="save-patterns"><input type="checkbox" id="opt-save-patterns">Remember these patterns on this device</label>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="shortcuts-dialog" aria-labelledby="shortcuts-title" aria-modal="true">
+  <div class="dialog-inner">
+    <div class="dialog-head">
+      <h2 id="shortcuts-title">Shortcuts</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close shortcuts" title="Close (Esc)">×</button>
+    </div>
+    <div class="dialog-body"><dl class="shortcuts" id="shortcuts-list"></dl></div>
+  </div>
+</dialog>
 <script id="engine">/*ENGINE*/</script>
 <script>/*APP*/</script>
 </body>
