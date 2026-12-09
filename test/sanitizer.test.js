@@ -213,21 +213,17 @@ test('session keeps placeholders stable', () => {
   const session = createSession();
   const a = sanitize('from bob@example.com and amy@example.com', {}, session);
   assert.equal(a.output, 'from [EMAIL_1] and [EMAIL_2]');
-  assert.deepEqual(a.newTokens, [['bob@example.com', '[EMAIL_1]'], ['amy@example.com', '[EMAIL_2]']]);
 
   const b = sanitize('to amy@example.com cc carl@example.com via 10.0.0.1', { includePrivateIps: true }, session);
   assert.equal(b.output, 'to [EMAIL_2] cc [EMAIL_3] via [IP_1]');
-  assert.deepEqual(b.newTokens, [['carl@example.com', '[EMAIL_3]'], ['10.0.0.1', '[IP_1]']]);
 
   const c = sanitize('amy@example.com 10.0.0.1', { enabledTypes: ['EMAIL'] }, session);
   assert.equal(c.output, '[EMAIL_2] 10.0.0.1');
-  assert.deepEqual(c.newTokens, []);
 });
 
 test('placeholders already in the input keep their numbers', () => {
   const r = sanitize('[EMAIL_1] forwarded by alice@example.com, [IP_4] seen');
   assert.equal(r.output, '[EMAIL_1] forwarded by [EMAIL_2], [IP_4] seen');
-  assert.deepEqual(r.reservedIndexByType, { EMAIL: 1, IP: 4 });
 });
 
 test('counts match the emitted placeholders', () => {

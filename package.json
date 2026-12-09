@@ -6,7 +6,8 @@
   "description": "Local-only masking of PII and secrets in logs before they go to an LLM.",
   "scripts": {
     "test": "node --test 'test/**/*.test.js'",
-    "bench": "node bench/sanitize.bench.js"
+    "bench": "node bench/sanitize.bench.js",
+    "build": "node build.mjs"
   },
   "engines": {
     "node": ">=22"

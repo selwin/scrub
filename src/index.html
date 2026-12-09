@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; worker-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scrub</title>
+<style>
+  /* Barebones layout; the visual system comes in Stage 6. */
+  [hidden] { display: none !important; }
+  body { margin: 0; font: 16px/1.6 system-ui, sans-serif; color: #2A2A2A; background: #FFFFFF; }
+  .page { max-width: 1320px; margin: 0 auto; padding: 0 40px 48px; display: flex; flex-direction: column; gap: 24px; }
+  @media (max-width: 600px) { .page { padding: 0 16px 32px; } }
+  header { padding-top: 24px; }
+  .logo { font-size: 20px; font-weight: 700; }
+  h1 { margin: 12px 0 8px; font-size: 2.2rem; line-height: 1.1; text-wrap: balance; }
+  .intro { margin: 0; color: #626262; max-width: 760px; }
+  :focus-visible { outline: 2px solid #2A2A2A; outline-offset: 2px; }
+  button { font: inherit; font-size: 13px; padding: 6px 12px; min-height: 32px; color: #2A2A2A; background: #FFFFFF; border: 1px solid #2A2A2A; border-radius: 40px; cursor: pointer; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  .icon-btn { border: 0; width: 44px; height: 44px; font-size: 20px; color: #626262; }
+
+  #rows { display: flex; flex-direction: column; gap: 24px; }
+  #rows[data-first="files"] #files-row { order: -1; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 20px; }
+  .row-label { margin-bottom: 8px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: #626262; }
+  .row-label span { margin-left: 8px; font-weight: 400; text-transform: none; letter-spacing: 0; }
+  /* Empty state: only the paste box and the drop zone, side by side. */
+  #rows[data-state="empty"] { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 20px; }
+  #rows[data-state="empty"] .row, #rows[data-state="empty"] .grid { display: contents; }
+  #rows[data-state="empty"] .row-label, #rows[data-state="empty"] .output { display: none; }
+  #text-row:not([data-has-output]) #text-output-card, #text-row[data-has-output] #text-ghost { display: none; }
+
+  .card { display: flex; flex-direction: column; min-width: 0; border: 1px solid #E2E2E2; border-radius: 24px; overflow: hidden; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px 12px 6px 20px; border-bottom: 1px solid #E2E2E2; font-size: 14px; }
+  .card-head .meta { margin-left: 8px; color: #626262; font-size: 13px; }
+  .actions { display: flex; gap: 8px; }
+  /* Below the header so a long message wraps without pushing the actions out.
+     Always rendered (only collapsed when empty) so it stays a live region. */
+  .card-status { padding: 8px 20px; border-bottom: 1px solid #E2E2E2; font-size: 13px; color: #626262; }
+  .card-status:empty { padding: 0; border: 0; }
+  textarea { flex: 1; min-height: 340px; box-sizing: border-box; width: 100%; padding: 20px; border: 0; resize: vertical; font: 13px/24px ui-monospace, monospace; color: #2A2A2A; }
+  pre { flex: 1; margin: 0; padding: 20px; min-height: 340px; max-height: 70vh; overflow: auto; font: 13px/24px ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; }
+  .ph { background: #FFF1E5; color: #8A3D00; border-radius: 4px; padding: 0 3px; }
+  #text-show-all { margin: 0 20px 16px; align-self: flex-start; }
+  .ghost, .dropzone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 200px; padding: 24px; border-radius: 24px; background: #FAFAFA; color: #626262; text-align: center; box-sizing: border-box; }
+  .ghost { border: 1px solid #EDEDED; font-size: 14px; }
+  .dropzone { border: 2px dashed #C9C9C9; }
+  .dropzone strong { color: #2A2A2A; font-size: 17px; }
+
+  #summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 16px 20px; border-radius: 24px; background: #F1F1F1; font-size: 14px; }
+  #summary-total { margin-right: 6px; font-weight: 600; }
+  .chip { padding: 4px 12px; border-radius: 40px; background: #FFFFFF; color: #8A3D00; font-size: 13px; font-weight: 500; }
+  #summary-note { margin-left: auto; color: #626262; font-size: 13px; }
+  footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; padding-top: 20px; border-top: 1px solid #E2E2E2; font-size: 13px; color: #626262; }
+  footer a { color: #2A2A2A; font-weight: 600; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <div class="logo">scrub</div>
+    <h1>Paste it. Scrub it. Ship it to the LLM.</h1>
+    <p class="intro">Personal data, keys and tokens are swapped for stable placeholders, so the model can still follow the bug without seeing the secret.</p>
+  </header>
+
+  <main id="rows" data-state="empty">
+    <div class="row" id="text-row">
+      <div class="row-label">Text<span id="text-label-note">paste to scrub</span></div>
+      <div class="grid">
+        <section class="card" aria-labelledby="text-input-title">
+          <div class="card-head">
+            <div><strong id="text-input-title">Paste text</strong><span class="meta" id="text-stats"></span></div>
+            <button type="button" class="icon-btn" id="text-clear" aria-label="Clear pasted text" title="Clear (Esc)">×</button>
+          </div>
+          <textarea id="text-input" aria-labelledby="text-input-title" spellcheck="false" placeholder="Paste logs, stack traces, JSON, SQL, .env … it scrubs as soon as you paste."></textarea>
+        </section>
+        <section class="card output" id="text-output-card" aria-labelledby="text-output-title">
+          <div class="card-head">
+            <div><strong id="text-output-title">Sanitized</strong><span class="meta" id="text-status"></span></div>
+            <div class="actions">
+              <button type="button" id="text-download" aria-label="Download sanitized text" title="Download .txt">Download .txt</button>
+              <button type="button" id="text-copy" aria-label="Copy sanitized text for LLM">Copy for LLM</button>
+            </div>
+          </div>
+          <div class="card-status" id="text-copy-status" role="status"></div>
+          <pre id="text-output" tabindex="0" aria-label="Sanitized text"></pre>
+          <button type="button" id="text-show-all" hidden>Show all</button>
+        </section>
+        <div class="ghost output" id="text-ghost"><strong>Sanitized text appears here</strong>paste text on the left</div>
+      </div>
+    </div>
+
+    <div class="row" id="files-row">
+      <div class="row-label">Files<span>drop to scrub</span></div>
+      <div class="grid">
+        <section class="dropzone" aria-label="Drop files">
+          <strong>Drop files or a folder</strong>
+          <span>.log .txt .json .csv .env .yaml .sql and any other text file</span>
+          <!-- Wired up in Stage 4. -->
+          <button type="button" disabled>Browse files</button>
+        </section>
+        <div class="ghost output"><strong>Sanitized files appear here</strong>each one ready to download, or all as a .zip</div>
+      </div>
+    </div>
+  </main>
+
+  <section id="summary" aria-label="What was masked" hidden>
+    <span id="summary-total"></span>
+    <span id="summary-chips"></span>
+    <span id="summary-note">Private IP ranges kept</span>
+  </section>
+
+  <footer>
+    <span>Files processed locally · 0 network requests · input never saved<span id="timing"></span></span>
+    <span>Developed at <a href="https://stamps.id" target="_blank" rel="noopener noreferrer">Stamps</a> and <a href="https://getomni.id" target="_blank" rel="noopener noreferrer">Omni</a></span>
+    <span id="shortcuts">⌘V paste · ⌘⇧C copy · Esc clear</span>
+  </footer>
+
+  <div id="announcer" class="visually-hidden" aria-live="polite"></div>
+</div>
+<script id="engine">/*ENGINE*/</script>
+<script>/*APP*/</script>
+</body>
+</html>

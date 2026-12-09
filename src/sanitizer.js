@@ -698,12 +698,11 @@ function resolve(locatorSpans, detectorMatches, enabled) {
   return out;
 }
 
-// ---------- public entry point ----------
+// ---------- public entry points ----------
 
-// A placeholder already in the input, e.g. from an earlier scrub.
-const EXISTING_PLACEHOLDER = /\[([A-Z][A-Z0-9_]{0,40})_(\d{1,9})\]/g;
-
-export function sanitize(text, options = {}, session = createSession()) {
+// The spans to mask, as sorted, non-overlapping [start, end, type]. Pure, so it
+// can run in a stateless worker; placeholders are assigned by applySpans.
+export function findSpans(text, options = {}) {
   const enabled = new Set(options.enabledTypes ?? DEFAULT_ENABLED_TYPES);
   const opts = { includePrivateIps: Boolean(options.includePrivateIps) };
   // options.customPatterns is wired in with the worker in Stage 5.
@@ -713,24 +712,24 @@ export function sanitize(text, options = {}, session = createSession()) {
   const pairs = locatePairs(text, headers.regions, urlSpans.filter((s) => s.delegable), enabled);
   const detectorMatches = runDetectors(text, enabled, opts).concat(pairs.entropyMatches);
   const located = [...headers.spans, ...urlSpans.filter((s) => !s.redacted), ...pairs.spans];
-  const spans = resolve(located, detectorMatches, enabled);
+  return resolve(located, detectorMatches, enabled);
+}
 
+// A placeholder already in the input, e.g. from an earlier scrub.
+const EXISTING_PLACEHOLDER = /\[([A-Z][A-Z0-9_]{0,40})_(\d{1,9})\]/g;
+
+// Replaces spans with placeholders from the session's map, adding new values to it.
+export function applySpans(text, spans, session) {
   // New values are numbered after placeholders already in the input, so
   // `[EMAIL_1]` from an earlier scrub never comes to look like a new address.
-  // reservedIndexByType lets a caller mirroring the session copy this.
-  const reservedIndexByType = {};
   for (const m of text.matchAll(EXISTING_PLACEHOLDER)) {
     const n = Number(m[2]);
-    if (n > (session.nextIndexByType.get(m[1]) || 0)) {
-      session.nextIndexByType.set(m[1], n);
-      reservedIndexByType[m[1]] = n;
-    }
+    if (n > (session.nextIndexByType.get(m[1]) || 0)) session.nextIndexByType.set(m[1], n);
   }
 
   const parts = [];
   const segments = [];
   const replacementCountsByType = {};
-  const newTokens = [];
   let cursor = 0;
   let outLen = 0;
   for (const [start, end, type] of spans) {
@@ -741,7 +740,6 @@ export function sanitize(text, options = {}, session = createSession()) {
       session.nextIndexByType.set(type, n);
       token = `[${type}_${n}]`;
       session.tokenByValue.set(raw, token);
-      newTokens.push([raw, token]);
     }
     const emittedType = token.slice(1, token.lastIndexOf('_'));
     parts.push(text.slice(cursor, start), token);
@@ -753,5 +751,9 @@ export function sanitize(text, options = {}, session = createSession()) {
   }
   parts.push(text.slice(cursor));
 
-  return { output: parts.join(''), segments, replacementCountsByType, newTokens, reservedIndexByType };
+  return { output: parts.join(''), segments, replacementCountsByType };
+}
+
+export function sanitize(text, options = {}, session = createSession()) {
+  return applySpans(text, findSpans(text, options), session);
 }

@@ -8,27 +8,30 @@ The spec is `HANDOFF.md` (the brief) plus mockups 1–4; where they disagree, th
 **Tests**: `test/sanitizer.test.js` (fixtures, positives, negatives, session, counts, regex safety); `npm run bench` reports 1 MB timing.
 **Status**: Complete
 
+## Stage 1 rework: simpler engine
+**Goal**: one line-value rule for line-start keys (quoted on its line, else to end of line plus the indented block below), two scanner passes instead of four, and no YAML anchor parsing (an alias under a sensitive key masks every anchored value).
+**Success Criteria**: tests pass with the fail-closed expectation changes; `src/sanitizer.js` under ~450 lines; bench no slower.
+**Tests**: updated `test/sanitizer.test.js` cases and `config.yaml.expected`; regex-safety workload unchanged.
+**Status**: Not Started (deferred; Stage 3 was built on the current engine)
+
 ## Stage 2: Extended detectors
-**Goal**: second detector table (GitLab, npm, OpenAI, Anthropic, …; IBAN, SSN, MAC) mapped onto existing types.
-**Success Criteria**: one positive per detector; negatives for collision-prone ones.
-**Tests**: extended rows in `test/sanitizer.test.js`.
-**Status**: Not Started
+**Status**: Dropped. Detection is exactly the brief's table. Known gap: a provider token with no key in front of it (`sk-ant-…` in prose, `--token glpat-…`, webhook URLs) is not masked unless it is one of the brief's formats.
 
 ## Stage 3: Build + worker + text row (barebones)
-**Goal**: `npm run build` produces `dist/scrub.html`; pasting works end to end from `file://` in a Blob-URL worker with main-thread fallback.
-**Success Criteria**: CSP present, no remote sources, size budget; mockup-2 paste gives 8 masked with `data-engine="worker"`; manual-copy fallback holds the full payload.
-**Tests**: build test; browser check; manual-copy check.
-**Status**: Not Started
+**Goal**: `npm run build` produces `dist/scrub.html`; pasting works end to end from `file://`. The engine splits into pure `findSpans` and session-owning `applySpans`; a stateless Blob-URL worker runs only `findSpans`, with main-thread fallback.
+**Success Criteria**: CSP present, no remote sources, size budget, one copy of the engine; mockup-2 paste gives 8 masked with `data-engine="worker"`; Copy and Download use the full output when the preview is truncated; a blocked copy says to use Download.
+**Tests**: `test/build.test.js`; browser check.
+**Status**: Complete
 
 ## Stage 4: Files row + zip (barebones)
-**Goal**: drop/browse files and folders, skip binaries and >50 MB, sanitized paths, Copy all, zip download.
+**Goal**: drop/browse files and folders, skip binaries and >50 MB, Copy all, zip download. Each file is one `runSpans` call; a path is sanitized whole in one `sanitize()` call.
 **Success Criteria**: zip round-trips through `unzip`; binaries listed as skipped; settings re-run keeps placeholders.
 **Tests**: CRC32 vector; zip round trip.
 **Status**: Not Started
 
 ## Stage 5: Preview modal, Settings, Custom patterns, Shortcuts (barebones)
-**Goal**: preview dialog with ←/→, settings with live counts, custom patterns with a per-pattern 2 s watchdog.
-**Success Criteria**: focus returns on close; a runaway custom pattern is disabled and the map survives the worker respawn.
+**Goal**: preview dialog with ←/→, settings with live counts, custom patterns each run as their own `runSpans` request with a 2 s timeout and merged into the main request as detector matches.
+**Success Criteria**: focus returns on close; a runaway custom pattern is disabled with a notice and the session is untouched.
 **Tests**: browser checks.
 **Status**: Not Started
 
@@ -40,6 +43,6 @@ The spec is `HANDOFF.md` (the brief) plus mockups 1–4; where they disagree, th
 
 ## Stage 7: Acceptance
 **Goal**: work through brief §6 against `dist/scrub.html`.
-**Success Criteria**: every checklist item passes.
+**Success Criteria**: every checklist item passes, including: Copy uses the full output when the preview is truncated.
 **Tests**: manual and browser checks.
 **Status**: Not Started
