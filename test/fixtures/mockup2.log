@@ -1,0 +1,7 @@
+2026-12-09 14:02:11 ERROR [omni.orders] Payment webhook failed
+user=rina.wulandari@gmail.com phone=+62 812-3456-7890
+nik=3174051203900001
+Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0MiJ9.dGVzdA
+DATABASE_URL=postgres://omni:S3cr3t!pass@10.20.1.15:5432/omni_prod
+AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE
+card=4111 1111 1111 1111 client_ip=103.28.54.17

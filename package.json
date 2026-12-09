@@ -1,0 +1,14 @@
+{
+  "name": "scrub",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local-only masking of PII and secrets in logs before they go to an LLM.",
+  "scripts": {
+    "test": "node --test 'test/**/*.test.js'",
+    "bench": "node bench/sanitize.bench.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

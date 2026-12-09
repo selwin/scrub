@@ -1,0 +1,14 @@
+app:
+  name: orders
+  debug: false
+database:
+  host: db.internal
+  username: orders_app
+  password: "S3cret with spaces"
+  pool_size: 10
+smtp:
+  user: mailer@example.com
+  password: plainUnquoted#notacomment
+api:
+  token: tkn_live_9f8e7d6c5b4a   # rotated monthly
+  session_timeout: 30

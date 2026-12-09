@@ -1,0 +1,7 @@
+2026-12-09 14:02:11 ERROR [omni.orders] Payment webhook failed
+user=[EMAIL_1] phone=[PHONE_1]
+nik=[NIK_1]
+Authorization: Bearer [JWT_1]
+DATABASE_URL=postgres://omni:[PASSWORD_1]@10.20.1.15:5432/omni_prod
+AWS_ACCESS_KEY_ID=[AWS_KEY_1]
+card=[CARD_1] client_ip=[IP_1]

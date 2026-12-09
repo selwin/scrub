@@ -1,0 +1,14 @@
+{
+  "service": "orders",
+  "database": {
+    "host": "10.0.0.5",
+    "user": "orders_app",
+    "password": "pa55 w0rd with spaces",
+    "port": 5432
+  },
+  "payments": { "api_key": "pk-9f8e7d6c5b4a3210", "timeout_ms": 2500 },
+  "owner_email": "dev.lead@example.com",
+  "session_token": "abc123def456",
+  "service_token_ttl": 300,
+  "auth": { "enabled": true }
+}
