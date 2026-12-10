@@ -1,5 +1,6 @@
 node_modules/
 dist/
+/.wrangler/
 .DS_Store
 # Fixtures are inputs, even when a global ignore covers *.log
 !test/fixtures/**

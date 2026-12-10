@@ -61,6 +61,7 @@
   .header-nav .btn { padding: 0 18px; font-weight: 500; }
   .hero { display: flex; flex-direction: column; gap: 10px; max-width: 760px; }
   h1 { margin: 0; font-size: 48px; line-height: 1.08; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
+  .hero-accent { color: #EB6D00; }
   .intro { margin: 0; color: var(--muted); }
   .notice { padding: 12px 20px; border-radius: var(--radius-row); background: var(--ph-bg); color: var(--ph-text); font-size: 14px; }
   .notice:empty { display: none; }
@@ -196,7 +197,7 @@
   /* ----- phone width ----- */
   @media (max-width: 600px) {
     .page { padding: 0 16px 32px; }
-    h1 { font-size: clamp(34px, 9vw, 48px); }
+    h1 { font-size: clamp(24px, 8vw, 48px); }
     .dropzone, #rows[data-state="empty"] .dropzone { padding: 28px 20px; }
     /* Size and pill drop to a second line, so the three 44px actions keep their size. */
     .file-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "icon name actions" ". meta actions"; column-gap: 12px; row-gap: 2px; padding: 8px 4px 8px 12px; }
@@ -227,8 +228,8 @@
   </header>
 
   <div class="hero">
-    <h1>Mask sensitive details before you share.</h1>
-    <p class="intro">Paste text or drop files to mask personal data and secrets. Everything is processed locally in your browser.</p>
+    <h1><span class="hero-accent">Scrub</span> before you share</h1>
+    <p class="intro">Paste text or drop files to mask PII and secrets. Everything is processed locally.</p>
   </div>
 
   <div id="notice" class="notice" role="status"></div>
