@@ -4,6 +4,17 @@ Scrub is a local tool for masking personal data and secrets before sharing logs,
 
 ## Usage
 
-1. Open `dist/scrub.html` in your browser. It works offline as a single HTML file.
+1. Build Scrub (see below), then open `dist/index.html` in your browser. It is a single self-contained HTML file, so it works offline.
 2. Paste text or drop files or folders onto the page.
 3. Review the sanitized output, then copy it for your LLM or download the files as a ZIP.
+
+## Building
+
+Requires Node 22 or later.
+
+```bash
+npm install
+npm run build
+```
+
+This writes `dist/index.html`. Run `npm test` to run the tests.

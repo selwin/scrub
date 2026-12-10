@@ -1,4 +1,4 @@
-// Builds dist/scrub.html: one self-contained page with the engine inlined once.
+// Builds dist/index.html: one self-contained page with the engine inlined once.
 // The engine's <script id="engine"> runs on the main thread (the fallback) and
 // its text is reused as the worker's source, so no copy of it is duplicated.
 
@@ -135,7 +135,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { html, fontBytes } = buildPage();
   if (!fontBytes) console.warn(`warning: fonts would exceed ${SIZE_BUDGET} bytes; using system fonts`);
   mkdirSync(new URL('./dist/', import.meta.url), { recursive: true });
-  writeFileSync(new URL('./dist/scrub.html', import.meta.url), html);
-  console.log(`dist/scrub.html: ${(Buffer.byteLength(html) / 1024).toFixed(1)} KB` +
+  writeFileSync(new URL('./dist/index.html', import.meta.url), html);
+  console.log(`dist/index.html: ${(Buffer.byteLength(html) / 1024).toFixed(1)} KB` +
     ` (fonts ${(fontBytes / 1024).toFixed(1)} KB)`);
 }
