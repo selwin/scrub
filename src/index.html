@@ -6,125 +6,223 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Scrub</title>
 <style>
-  /* Barebones layout; the visual system comes in Stage 6. */
+/*FONTS*/
+  :root {
+    --ink: #2A2A2A;
+    --muted: #626262;
+    --orange: #FF800B;
+    --orange-text: #C25E00;
+    --orange-link: #A85200; /* small text on white or #FAFAFA, 5:1 or better */
+    --ph-bg: #FFF1E5;
+    --ph-text: #8A3D00;
+    --surface: #FFFFFF;
+    --surface-soft: #FAFAFA;
+    --surface-grey: #F1F1F1;
+    --border: #E2E2E2;
+    --border-dashed: #C9C9C9;
+    --radius-card: 24px;
+    --radius-row: 16px;
+    --radius-pill: 40px;
+    --sans: Inter, system-ui, sans-serif;
+    --mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
   [hidden] { display: none !important; }
-  body { margin: 0; font: 16px/1.6 system-ui, sans-serif; color: #2A2A2A; background: #FFFFFF; }
+  body { margin: 0; font: 16px/1.6 var(--sans); color: var(--ink); background: var(--surface); }
+  a { color: var(--ink); }
+  a:hover { color: var(--orange-link); }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   .page { max-width: 1320px; margin: 0 auto; padding: 0 40px 48px; display: flex; flex-direction: column; gap: 24px; }
-  @media (max-width: 600px) { .page { padding: 0 16px 32px; } }
-  header { padding-top: 24px; }
-  .logo { font-size: 20px; font-weight: 700; }
-  h1 { margin: 12px 0 8px; font-size: 2.2rem; line-height: 1.1; text-wrap: balance; }
-  .intro { margin: 0; color: #626262; max-width: 760px; }
-  :focus-visible { outline: 2px solid #2A2A2A; outline-offset: 2px; }
-  button { font: inherit; font-size: 13px; padding: 6px 12px; min-height: 32px; color: #2A2A2A; background: #FFFFFF; border: 1px solid #2A2A2A; border-radius: 40px; cursor: pointer; }
-  button:disabled { opacity: 0.4; cursor: default; }
-  .icon-btn { border: 0; width: 44px; height: 44px; font-size: 20px; color: #626262; }
+  .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .icon { width: 16px; height: 16px; flex: none; fill: currentColor; }
+  .icon-24 { width: 24px; height: 24px; }
+  .mono { font-family: var(--mono); }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
+  /* ----- buttons ----- */
+  button { font: inherit; color: var(--ink); cursor: pointer; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px; border: 1px solid var(--ink); border-radius: var(--radius-pill); background: var(--surface); font-size: 14px; font-weight: 600; line-height: 1.2; }
+  .btn-primary { background: var(--ink); color: #FFFFFF; }
+  .btn-small { min-height: 36px; padding: 0 16px; font-size: 13px; }
+  .link-btn { min-height: 44px; padding: 0 4px; border: 0; background: none; font-size: 14px; font-weight: 500; }
+  .link-btn:hover { color: var(--orange-link); }
+  /* Plain glyphs: no border or fill, a 44px round hit area, a soft disc on hover and focus. */
+  .icon-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 44px; background: transparent; color: var(--ink); }
+  .icon-btn.muted { color: var(--muted); }
+  .icon-btn:hover:not(:disabled), .icon-btn:focus-visible { background: var(--surface-grey); }
+  .actions { display: flex; align-items: center; gap: 8px; }
+
+  /* ----- header ----- */
+  .topbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; padding: 24px 0 8px; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo-word { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+  .badge { padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.5; }
+  .header-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 20px; }
+  .header-nav .btn { padding: 0 18px; font-weight: 500; }
+  .hero { display: flex; flex-direction: column; gap: 10px; max-width: 760px; }
+  h1 { margin: 0; font-size: 48px; line-height: 1.08; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
+  .intro { margin: 0; color: var(--muted); }
+  .notice { padding: 12px 20px; border-radius: var(--radius-row); background: var(--ph-bg); color: var(--ph-text); font-size: 14px; }
+  .notice:empty { display: none; }
+
+  /* ----- rows ----- */
   #rows { display: flex; flex-direction: column; gap: 24px; }
   #rows[data-first="files"] #files-row { order: -1; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 20px; }
-  .row-label { margin-bottom: 8px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: #626262; }
-  .row-label span { margin-left: 8px; font-weight: 400; text-transform: none; letter-spacing: 0; }
+  .row-label { margin-bottom: 14px; font-size: 12px; font-weight: 600; line-height: 1.5; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  .row-label span { margin-left: 10px; font-size: 13px; font-weight: 400; text-transform: none; letter-spacing: 0; }
   /* Empty state: only the paste box and the drop zone, side by side. */
   #rows[data-state="empty"] { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 20px; }
   #rows[data-state="empty"] .row, #rows[data-state="empty"] .grid { display: contents; }
   #rows[data-state="empty"] .row-label, #rows[data-state="empty"] .output { display: none; }
+
+  .card { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); overflow: hidden; }
+  .card.output { border-color: var(--ink); }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 10px 20px; border-bottom: 1px solid var(--border); }
+  .head-title { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; font-size: 14px; }
+  .head-title strong { font-weight: 600; }
+  .head-title .meta { margin-left: 2px; color: var(--muted); font-size: 13px; }
+  .head-title .brand-icon { color: var(--orange-text); }
+  /* Under the header. Success messages are for screen readers only (the check
+     icon is the visual cue); a blocked copy or failed zip is shown. */
+  .card-status { padding: 8px 20px; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--muted); }
+  .card-status:not([data-visible]), .card-status:empty { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* Text input: waiting for a paste (ink border, ⌘V hint) or holding text (stats, Clear). */
+  #text-row[data-has-input] .when-empty, #text-row:not([data-has-input]) .when-filled { display: none; }
+  #text-row:not([data-has-input]) #text-input-card { border-color: var(--ink); }
+  #text-row:not([data-has-input]) #text-input-card .card-head { padding: 14px 20px; }
+  #text-input-card:has(#text-input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .kbd { color: var(--muted); font: 12px var(--mono); }
+  textarea { flex: 1; box-sizing: border-box; width: 100%; min-height: 340px; padding: 20px; border: 0; outline: none; resize: vertical; font: 13px/24px var(--mono); color: var(--ink); background: var(--surface); }
+  textarea::placeholder { color: #767676; }
+  #rows[data-state="empty"] textarea { min-height: 360px; resize: none; }
+  #rows[data-state="used"] #text-row:not([data-has-input]) textarea { min-height: 160px; }
+  pre { flex: 1; margin: 0; padding: 20px; min-height: 340px; max-height: 70vh; overflow: auto; font: 13px/24px var(--mono); white-space: pre-wrap; word-break: break-all; }
+  .ph { background: var(--ph-bg); color: var(--ph-text); border-radius: 4px; padding: 0 3px; }
+  #text-show-all { margin: 0 20px 16px; align-self: flex-start; }
   #text-row:not([data-has-output]) #text-output-card, #text-row[data-has-output] #text-ghost { display: none; }
 
-  .card { display: flex; flex-direction: column; min-width: 0; border: 1px solid #E2E2E2; border-radius: 24px; overflow: hidden; }
-  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px 12px 6px 20px; border-bottom: 1px solid #E2E2E2; font-size: 14px; }
-  .card-head .meta { margin-left: 8px; color: #626262; font-size: 13px; }
-  .actions { display: flex; gap: 8px; }
-  /* Below the header so a long message wraps without pushing the actions out.
-     Always rendered (only collapsed when empty) so it stays a live region. */
-  .card-status { padding: 8px 20px; border-bottom: 1px solid #E2E2E2; font-size: 13px; color: #626262; }
-  .card-status:empty { padding: 0; border: 0; }
-  textarea { flex: 1; min-height: 340px; box-sizing: border-box; width: 100%; padding: 20px; border: 0; resize: vertical; font: 13px/24px ui-monospace, monospace; color: #2A2A2A; }
-  pre { flex: 1; margin: 0; padding: 20px; min-height: 340px; max-height: 70vh; overflow: auto; font: 13px/24px ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; }
-  .ph { background: #FFF1E5; color: #8A3D00; border-radius: 4px; padding: 0 3px; }
-  #text-show-all { margin: 0 20px 16px; align-self: flex-start; }
-  .ghost, .dropzone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 200px; padding: 24px; border-radius: 24px; background: #FAFAFA; color: #626262; text-align: center; box-sizing: border-box; }
-  .ghost { border: 1px solid #EDEDED; font-size: 14px; }
-  .dropzone { border: 2px dashed #C9C9C9; }
-  .dropzone strong { color: #2A2A2A; font-size: 17px; }
-  #drop-stats { align-self: stretch; padding-top: 14px; border-top: 1px solid #E2E2E2; font-size: 13px; }
+  .ghost { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box; min-height: 200px; padding: 24px; border: 1px solid #EDEDED; border-radius: var(--radius-card); background: var(--surface-soft); color: var(--muted); font-size: 13px; line-height: 1.5; text-align: center; }
+  .ghost strong { color: #4A4A4A; font-size: 14px; font-weight: 600; }
+  .ghost .icon { width: 20px; height: 20px; color: #8A8A8A; }
+
+  /* ----- drop zone ----- */
+  .dropzone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; box-sizing: border-box; min-width: 0; min-height: 200px; padding: 32px; border: 2px dashed var(--border-dashed); border-radius: var(--radius-card); background: var(--surface-soft); text-align: center; }
+  .drop-icon { display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: 56px; background: var(--ph-bg); color: var(--orange-text); }
+  .drop-text { display: flex; flex-direction: column; gap: 6px; }
+  .drop-text strong { font-size: 17px; font-weight: 600; line-height: 1.4; }
+  .drop-text span { color: var(--muted); font-size: 14px; line-height: 1.5; }
+  .drop-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 8px 16px; }
+  #drop-stats { align-self: stretch; padding-top: 14px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
+  #rows[data-state="empty"] .dropzone { gap: 16px; min-height: 360px; padding: 40px; }
+  #rows[data-state="empty"] .drop-icon { width: 64px; height: 64px; }
+  #rows[data-state="empty"] .drop-text strong { font-size: 18px; }
+
+  /* ----- files ----- */
   #files-row:not([data-has-output]) #files-output-card, #files-row[data-has-output] #files-ghost { display: none; }
   /* About 8 rows, then the list scrolls so the drop zone beside it stays short. */
-  #files-list { margin: 0; padding: 8px 12px 12px; list-style: none; max-height: 416px; overflow: auto; }
-  .file-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 4px 4px 4px 16px; border-bottom: 1px solid #F1F1F1; font-size: 13px; }
+  #files-list { margin: 0; padding: 8px 12px 12px; list-style: none; max-height: 440px; overflow: auto; }
+  .file-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 4px 4px 4px 16px; border-bottom: 1px solid var(--surface-grey); border-radius: var(--radius-row); font-size: 13px; }
   .file-row:last-child { border-bottom: 0; }
-  /* Narrow screens: the name gets its own line, with size, count and actions below. */
-  @media (max-width: 600px) {
-    .file-row { flex-wrap: wrap; row-gap: 4px; padding: 8px 4px 8px 12px; }
-    .file-row .file-name { flex-basis: 100%; }
-  }
-  .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px ui-monospace, monospace; }
-  .file-size { color: #626262; }
-  .pill { padding: 4px 10px; border-radius: 40px; background: #FFF1E5; color: #8A3D00; font-size: 12px; font-weight: 600; white-space: nowrap; }
-  .file-row[data-status="skipped"], .file-row[data-status="error"] { color: #626262; }
-  .file-row[data-status="skipped"] .pill, .file-row[data-status="error"] .pill, .file-row[data-status="pending"] .pill { background: #F1F1F1; color: #4A4A4A; font-weight: 500; }
-  .topbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
-  .header-nav { display: flex; flex-wrap: wrap; gap: 8px; }
-  .notice { padding: 12px 20px; border-radius: 16px; background: #FFF1E5; color: #8A3D00; font-size: 14px; }
-  .notice:empty { display: none; }
-  .mono { font-family: ui-monospace, monospace; }
+  .file-row:not([data-status="done"]) { padding-right: 16px; color: var(--muted); }
+  .file-icon { grid-area: icon; }
+  .file-name { grid-area: name; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px var(--mono); }
+  .file-meta { grid-area: meta; display: inline-flex; align-items: center; gap: 12px; }
+  .file-size { color: var(--muted); white-space: nowrap; }
+  .file-actions { grid-area: actions; display: flex; gap: 2px; margin-left: 4px; }
+  .pill { padding: 4px 10px; border-radius: var(--radius-pill); background: var(--ph-bg); color: var(--ph-text); font-size: 12px; font-weight: 600; line-height: 1.5; white-space: nowrap; }
+  .file-row .pill { min-width: 64px; box-sizing: border-box; text-align: center; }
+  .file-row:not([data-status="done"]) .pill { min-width: 0; background: var(--surface-grey); color: #4A4A4A; font-weight: 500; }
+  #drop-overlay { position: fixed; inset: 12px; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; border: 3px dashed var(--orange); border-radius: var(--radius-card); background: rgba(255, 241, 229, 0.9); color: var(--ph-text); font-size: 20px; pointer-events: none; }
+
+  /* ----- summary, footer ----- */
+  #summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 16px 20px; border-radius: var(--radius-card); background: var(--surface-grey); font-size: 14px; }
+  #summary-total { margin-right: 6px; font-weight: 600; }
+  #summary-chips { display: contents; }
+  .chip { padding: 6px 12px; border-radius: var(--radius-pill); background: var(--surface); color: var(--ph-text); font-size: 13px; font-weight: 500; line-height: 1.4; }
+  #summary-note { margin-left: auto; color: var(--muted); font-size: 13px; }
+  footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; padding-top: 20px; border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); }
+  .footer-privacy { display: flex; align-items: center; gap: 8px; }
+  footer a { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+  #shortcuts { font-family: var(--mono); }
+
+  /* ----- dialogs ----- */
   html.modal-open { overflow: hidden; }
   /* The dialog has no padding, so a click on the backdrop targets the <dialog> itself. */
-  dialog { padding: 0; border: 0; border-radius: 24px; width: min(960px, calc(100vw - 32px)); max-height: calc(100vh - 48px); color: #2A2A2A; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.25); }
+  dialog { margin: max(24px, 10vh) auto auto; padding: 0; border: 0; border-radius: var(--radius-card); width: min(960px, calc(100vw - 32px)); max-height: calc(100vh - max(48px, 12vh)); color: var(--ink); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.25); }
   dialog::backdrop { background: rgba(42, 42, 42, 0.55); }
   #rules-dialog, #patterns-dialog, #shortcuts-dialog { width: min(560px, calc(100vw - 32px)); }
-  .dialog-inner { display: flex; flex-direction: column; max-height: calc(100vh - 48px); }
-  .dialog-head, .dialog-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px 8px 24px; }
-  .dialog-head { border-bottom: 1px solid #E2E2E2; }
-  .dialog-foot { border-top: 1px solid #E2E2E2; font-size: 13px; color: #626262; }
-  .dialog-head h2 { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+  .dialog-inner { display: flex; flex-direction: column; max-height: inherit; }
+  .dialog-head, .dialog-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 12px 12px 24px; }
+  .dialog-head { border-bottom: 1px solid var(--border); }
+  .dialog-foot { padding-top: 10px; padding-bottom: 10px; border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); }
+  .dialog-head h2 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+  #pv-title { font-family: var(--mono); }
   .dialog-title { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-width: 0; font-size: 13px; }
-  .dialog-title .meta { color: #626262; }
-  .dialog-body { padding: 16px 24px 24px; overflow: auto; font-size: 14px; }
-  .hint { margin: 0 0 12px; color: #626262; font-size: 13px; }
+  .dialog-title .meta { color: var(--muted); }
+  .divider { width: 1px; height: 24px; margin: 0 4px; background: var(--border); }
+  .dialog-body { padding: 20px 24px 24px; overflow: auto; font-size: 14px; }
+  .hint { margin: 0 0 12px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+  .hint code { font-family: var(--mono); font-size: 12px; }
   /* One block per line, numbered with a CSS counter; wrapped lines stay indented. */
-  .code { flex: 1; min-height: 0; max-height: 70vh; overflow: auto; padding: 20px 24px; background: #FAFAFA; font: 13px/24px ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; counter-reset: line; }
+  .code { flex: 1; min-height: 0; max-height: 70vh; overflow: auto; padding: 20px 24px; background: var(--surface-soft); font: 13px/24px var(--mono); white-space: pre-wrap; word-break: break-all; counter-reset: line; }
   .line { min-height: 24px; padding-left: 5ch; }
-  .line::before { counter-increment: line; content: counter(line); display: inline-block; width: 4ch; margin-left: -5ch; margin-right: 1ch; text-align: right; color: #767676; }
+  .line::before { counter-increment: line; content: counter(line); display: inline-block; width: 4ch; margin-left: -5ch; margin-right: 1ch; text-align: right; color: var(--muted); user-select: none; }
   #pv-show-all { margin: 12px 24px; align-self: flex-start; }
   .option-list { margin: 0 0 16px; padding: 0; list-style: none; }
-  .option-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; border-bottom: 1px solid #F1F1F1; }
+  .option-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; border-bottom: 1px solid var(--surface-grey); }
   .option-list label, .save-patterns { display: flex; align-items: center; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
-  .option-list input[type="checkbox"], .save-patterns input { width: 18px; height: 18px; flex: none; }
-  .count { flex: none; color: #626262; font-size: 13px; }
-  .pattern-form { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+  .option-list label { flex: 1; }
+  .option-list code { font: 13px var(--mono); }
+  input[type="checkbox"] { width: 18px; height: 18px; flex: none; margin: 0; accent-color: var(--ink); }
+  .count { flex: none; color: var(--muted); font-size: 13px; }
+  .pattern-form { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; font-size: 14px; font-weight: 600; }
   .pattern-input-row { display: flex; gap: 8px; }
-  .pattern-input-row input { flex: 1; min-width: 0; min-height: 40px; padding: 0 12px; border: 1px solid #C9C9C9; border-radius: 12px; font-size: 13px; }
-  .error { color: #B3261E; font-size: 13px; }
+  .pattern-input-row input { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 0 16px; border: 1px solid var(--border-dashed); border-radius: var(--radius-pill); font: 13px var(--mono); color: var(--ink); }
+  .error { color: #B3261E; font-size: 13px; font-weight: 400; }
   .error:empty { display: none; }
-  .shortcuts { display: grid; grid-template-columns: max-content 1fr; gap: 10px 16px; margin: 0; }
-  .shortcuts dt { font: 13px ui-monospace, monospace; }
-  .shortcuts dd { margin: 0; color: #626262; }
-  #drop-overlay { position: fixed; inset: 12px; z-index: 20; display: flex; align-items: center; justify-content: center; border: 3px dashed #FF800B; border-radius: 24px; background: rgba(255, 241, 229, 0.85); color: #8A3D00; font-size: 20px; pointer-events: none; }
+  .shortcuts { display: grid; grid-template-columns: max-content 1fr; gap: 12px 20px; margin: 0; }
+  .shortcuts dt { font: 13px/1.6 var(--mono); }
+  .shortcuts dd { margin: 0; color: var(--muted); }
 
-  #summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 16px 20px; border-radius: 24px; background: #F1F1F1; font-size: 14px; }
-  #summary-total { margin-right: 6px; font-weight: 600; }
-  .chip { padding: 4px 12px; border-radius: 40px; background: #FFFFFF; color: #8A3D00; font-size: 13px; font-weight: 500; }
-  #summary-note { margin-left: auto; color: #626262; font-size: 13px; }
-  footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; padding-top: 20px; border-top: 1px solid #E2E2E2; font-size: 13px; color: #626262; }
-  footer a { color: #2A2A2A; font-weight: 600; }
-  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* ----- phone width ----- */
+  @media (max-width: 600px) {
+    .page { padding: 0 16px 32px; }
+    h1 { font-size: clamp(34px, 9vw, 48px); }
+    .dropzone, #rows[data-state="empty"] .dropzone { padding: 28px 20px; }
+    /* Size and pill drop to a second line, so the three 44px actions keep their size. */
+    .file-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "icon name actions" ". meta actions"; column-gap: 12px; row-gap: 2px; padding: 8px 4px 8px 12px; }
+    .file-row:not([data-status="done"]) { padding-right: 12px; }
+    .file-actions { margin-left: 0; }
+    #pv-title { flex: 1 1 calc(100% - 28px); }
+    .dialog-head { align-items: flex-start; padding-left: 16px; }
+    .dialog-foot { padding-left: 16px; }
+    .code, .dialog-body { padding-left: 16px; padding-right: 16px; }
+    #summary-note { margin-left: 0; }
+  }
 </style>
 </head>
 <body>
+<!--ICONS-->
 <div class="page">
-  <header>
-    <div class="topbar">
-      <div class="logo">scrub</div>
-      <nav class="header-nav" aria-label="Settings and help">
-        <button type="button" id="open-rules">Rules</button>
-        <button type="button" id="open-patterns">Custom patterns</button>
-        <button type="button" id="open-shortcuts">Shortcuts</button>
-      </nav>
+  <header class="topbar">
+    <div class="brand">
+      <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="#FF800B"/><path d="M16 8l7 3v5c0 4.4-3 7.6-7 8.8-4-1.2-7-4.4-7-8.8v-5z" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/><path d="M12.5 16.2l2.4 2.4 4.6-4.8" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="logo-word">scrub</span>
+      <span class="badge">Local only · works offline</span>
     </div>
-    <h1>Paste it. Scrub it. Ship it to the LLM.</h1>
-    <p class="intro">Personal data, keys and tokens are swapped for stable placeholders, so the model can still follow the bug without seeing the secret.</p>
+    <nav class="header-nav" aria-label="Settings and help">
+      <button type="button" class="link-btn" id="open-rules">Rules</button>
+      <button type="button" class="link-btn" id="open-patterns">Custom patterns</button>
+      <button type="button" class="btn" id="open-shortcuts">Shortcuts</button>
+    </nav>
   </header>
+
+  <div class="hero">
+    <h1>Mask sensitive details before you share.</h1>
+    <p class="intro">Paste text or drop files to mask personal data and secrets. Everything is processed locally in your browser.</p>
+  </div>
 
   <div id="notice" class="notice" role="status"></div>
 
@@ -132,26 +230,39 @@
     <div class="row" id="text-row">
       <div class="row-label">Text<span id="text-label-note">paste to scrub</span></div>
       <div class="grid">
-        <section class="card" aria-labelledby="text-input-title">
+        <section class="card" id="text-input-card" aria-labelledby="text-input-title">
           <div class="card-head">
-            <div><strong id="text-input-title">Paste text</strong><span class="meta" id="text-stats"></span></div>
-            <button type="button" class="icon-btn" id="text-clear" aria-label="Clear pasted text" title="Clear (Esc)">×</button>
+            <div class="head-title">
+              <svg class="icon when-empty" aria-hidden="true"><use href="#i-paste"/></svg>
+              <strong id="text-input-title">Paste text</strong>
+              <span class="meta when-filled" id="text-stats"></span>
+            </div>
+            <span class="kbd when-empty" id="paste-hint" aria-hidden="true">⌘V</span>
+            <button type="button" class="icon-btn muted when-filled" id="text-clear" aria-label="Clear pasted text" title="Clear (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
           </div>
           <textarea id="text-input" aria-labelledby="text-input-title" spellcheck="false" placeholder="Paste logs, stack traces, JSON, SQL, .env … it scrubs as soon as you paste."></textarea>
         </section>
         <section class="card output" id="text-output-card" aria-labelledby="text-output-title">
           <div class="card-head">
-            <div><strong id="text-output-title">Sanitized</strong><span class="meta" id="text-status"></span></div>
+            <div class="head-title">
+              <svg class="icon brand-icon" aria-hidden="true"><use href="#i-shield-check"/></svg>
+              <strong id="text-output-title">Sanitized</strong>
+              <span class="meta" id="text-status"></span>
+            </div>
             <div class="actions">
-              <button type="button" id="text-download" aria-label="Download sanitized text" title="Download .txt">Download .txt</button>
-              <button type="button" id="text-copy" aria-label="Copy sanitized text for LLM">Copy for LLM</button>
+              <button type="button" class="icon-btn" id="text-download" aria-label="Download sanitized text" title="Download .txt"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg></button>
+              <button type="button" class="icon-btn" id="text-copy" aria-label="Copy sanitized text for LLM" title="Copy for LLM"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button>
             </div>
           </div>
           <div class="card-status" id="text-copy-status" role="status"></div>
           <pre id="text-output" tabindex="0" aria-label="Sanitized text"></pre>
-          <button type="button" id="text-show-all" hidden>Show all</button>
+          <button type="button" class="btn btn-small" id="text-show-all" hidden>Show all</button>
         </section>
-        <div class="ghost output" id="text-ghost"><strong>Sanitized text appears here</strong>paste text on the left</div>
+        <div class="ghost output" id="text-ghost">
+          <svg class="icon" aria-hidden="true"><use href="#i-shield-check"/></svg>
+          <strong>Sanitized text appears here</strong>
+          <span>as soon as you paste</span>
+        </div>
       </div>
     </div>
 
@@ -159,11 +270,14 @@
       <div class="row-label">Files<span id="files-label-note">drop to scrub</span></div>
       <div class="grid">
         <section class="dropzone" aria-labelledby="drop-title">
-          <strong id="drop-title">Drop files or a folder</strong>
-          <span id="drop-hint">.log .txt .json .csv .env .yaml .sql and any other text file</span>
-          <div class="actions">
-            <button type="button" id="browse-files">Browse files</button>
-            <button type="button" id="browse-folder">Browse folder</button>
+          <div class="drop-icon"><svg class="icon icon-24" aria-hidden="true"><use href="#i-upload-24"/></svg></div>
+          <div class="drop-text">
+            <strong id="drop-title">Drop files or folders</strong>
+            <span id="drop-hint">.log .txt .json .csv .env .yaml .sql and any other text file</span>
+          </div>
+          <div class="drop-actions">
+            <button type="button" class="btn" id="browse-files">Browse files</button>
+            <button type="button" class="link-btn" id="browse-folder">Browse folder</button>
           </div>
           <input type="file" id="file-input" multiple hidden>
           <input type="file" id="folder-input" webkitdirectory hidden>
@@ -171,17 +285,25 @@
         </section>
         <section class="card output" id="files-output-card" aria-labelledby="files-output-title">
           <div class="card-head">
-            <div><strong id="files-output-title">Sanitized files</strong><span class="meta" id="files-meta"></span></div>
+            <div class="head-title">
+              <svg class="icon brand-icon" aria-hidden="true"><use href="#i-shield-check"/></svg>
+              <strong id="files-output-title">Sanitized files</strong>
+              <span class="meta" id="files-meta"></span>
+            </div>
             <div class="actions">
-              <button type="button" id="files-copy-all" aria-label="Copy all files as one prompt" title="Copy all as one prompt">Copy all</button>
-              <button type="button" id="files-zip" aria-label="Download all as zip" title="Download all (.zip)">Download .zip</button>
-              <button type="button" class="icon-btn" id="files-clear" aria-label="Remove all files" title="Clear (Esc)">×</button>
+              <button type="button" class="icon-btn" id="files-copy-all" aria-label="Copy all files as one prompt" title="Copy all as one prompt"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button>
+              <button type="button" class="icon-btn" id="files-zip" aria-label="Download all as zip" title="Download all (.zip)"><svg class="icon" aria-hidden="true"><use href="#i-file-zip"/></svg></button>
+              <button type="button" class="icon-btn muted" id="files-clear" aria-label="Remove all files" title="Clear (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
             </div>
           </div>
           <div class="card-status" id="files-copy-status" role="status"></div>
           <ul id="files-list" aria-label="Sanitized files"></ul>
         </section>
-        <div class="ghost output" id="files-ghost"><strong>Sanitized files appear here</strong>each one ready to download, or all as a .zip</div>
+        <div class="ghost output" id="files-ghost">
+          <svg class="icon" aria-hidden="true"><use href="#i-shield-check"/></svg>
+          <strong>Sanitized files appear here</strong>
+          <span>each one ready to download, or all as a .zip</span>
+        </div>
       </div>
     </div>
   </main>
@@ -193,37 +315,39 @@
   </section>
 
   <footer>
-    <span>Files processed locally · 0 network requests · input never saved<span id="timing"></span></span>
+    <span class="footer-privacy"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><span>Files processed locally · 0 network requests · input never saved<span id="timing"></span></span></span>
     <span>Developed at <a href="https://stamps.id" target="_blank" rel="noopener noreferrer">Stamps</a> and <a href="https://getomni.id" target="_blank" rel="noopener noreferrer">Omni</a></span>
     <span id="shortcuts">⌘V paste · ⌘⇧C copy · Esc clear</span>
   </footer>
 
   <div id="announcer" class="visually-hidden" aria-live="polite"></div>
 </div>
-<div id="drop-overlay" hidden><strong>Drop to scrub</strong></div>
+<div id="drop-overlay" hidden><svg class="icon icon-24" aria-hidden="true"><use href="#i-upload-24"/></svg><strong>Drop to scrub</strong></div>
 
 <dialog id="preview-dialog" aria-labelledby="pv-title" aria-modal="true">
   <div class="dialog-inner">
     <div class="dialog-head">
       <div class="dialog-title">
-        <h2 id="pv-title" class="mono"></h2>
+        <svg class="icon" aria-hidden="true"><use href="#i-file"/></svg>
+        <h2 id="pv-title"></h2>
         <span class="meta" id="pv-meta"></span>
         <span class="pill" id="pv-masked"></span>
       </div>
       <div class="actions">
-        <button type="button" id="pv-download" title="Download">Download</button>
-        <button type="button" id="pv-copy">Copy</button>
-        <button type="button" class="icon-btn" data-close aria-label="Close preview" title="Close (Esc)">×</button>
+        <button type="button" class="icon-btn" id="pv-download" title="Download"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg></button>
+        <button type="button" class="icon-btn" id="pv-copy" title="Copy content"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button>
+        <span class="divider" aria-hidden="true"></span>
+        <button type="button" class="icon-btn muted" data-close aria-label="Close preview" title="Close (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
       </div>
     </div>
     <div class="card-status" id="pv-status" role="status"></div>
     <div class="code" id="pv-body" tabindex="0" aria-label="Sanitized content"></div>
-    <button type="button" id="pv-show-all" hidden>Show all</button>
+    <button type="button" class="btn btn-small" id="pv-show-all" hidden>Show all</button>
     <div class="dialog-foot">
       <span id="pv-position"></span>
       <div class="actions">
-        <button type="button" class="icon-btn" id="pv-prev" aria-label="Previous file" title="Previous file (←)">‹</button>
-        <button type="button" class="icon-btn" id="pv-next" aria-label="Next file" title="Next file (→)">›</button>
+        <button type="button" class="icon-btn" id="pv-prev" aria-label="Previous file" title="Previous file (←)"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
+        <button type="button" class="icon-btn" id="pv-next" aria-label="Next file" title="Next file (→)"><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
       </div>
     </div>
   </div>
@@ -233,7 +357,7 @@
   <div class="dialog-inner">
     <div class="dialog-head">
       <h2 id="rules-title">Rules</h2>
-      <button type="button" class="icon-btn" data-close aria-label="Close rules" title="Close (Esc)">×</button>
+      <button type="button" class="icon-btn muted" data-close aria-label="Close rules" title="Close (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div class="dialog-body">
       <p class="hint">Changing a rule scrubs everything again. Values already masked keep their placeholders.</p>
@@ -250,15 +374,15 @@
   <div class="dialog-inner">
     <div class="dialog-head">
       <h2 id="patterns-title">Custom patterns</h2>
-      <button type="button" class="icon-btn" data-close aria-label="Close custom patterns" title="Close (Esc)">×</button>
+      <button type="button" class="icon-btn muted" data-close aria-label="Close custom patterns" title="Close (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div class="dialog-body">
       <p class="hint">JavaScript regular expressions. Pattern <em>n</em> masks its matches as <code>[CUSTOM_n_…]</code>. A pattern that runs longer than 2 seconds on one input is switched off.</p>
       <form id="pattern-form" class="pattern-form" novalidate>
         <label for="pattern-input">Pattern</label>
         <div class="pattern-input-row">
-          <input id="pattern-input" class="mono" type="text" spellcheck="false" autocomplete="off" placeholder="ORD-\d{6}" aria-describedby="pattern-error">
-          <button type="submit">Add</button>
+          <input id="pattern-input" type="text" spellcheck="false" autocomplete="off" placeholder="ORD-\d{6}" aria-describedby="pattern-error">
+          <button type="submit" class="btn btn-primary">Add</button>
         </div>
         <div id="pattern-error" class="error" role="alert"></div>
       </form>
@@ -273,7 +397,7 @@
   <div class="dialog-inner">
     <div class="dialog-head">
       <h2 id="shortcuts-title">Shortcuts</h2>
-      <button type="button" class="icon-btn" data-close aria-label="Close shortcuts" title="Close (Esc)">×</button>
+      <button type="button" class="icon-btn muted" data-close aria-label="Close shortcuts" title="Close (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div class="dialog-body"><dl class="shortcuts" id="shortcuts-list"></dl></div>
   </div>

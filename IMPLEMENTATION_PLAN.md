@@ -40,8 +40,9 @@ The spec is `HANDOFF.md` (the brief) plus mockups 1–4; where they disagree, th
 ## Stage 6: Visual system
 **Goal**: match the mockups (tokens, fonts, Octicons, components, 390px layout).
 **Success Criteria**: side-by-side screenshots match; file stays under ~400 KB or falls back to system fonts.
-**Tests**: screenshot comparison.
-**Status**: Not Started
+**Tests**: screenshot comparison; `test/build.test.js` (fonts and icons embedded, every `url()` is `data:`, every icon reference resolves).
+**Notes**: fonts are the `@fontsource` Latin woff2 files, base64-embedded (page is ~320 KB). Icons are one `<symbol>` sprite from `@primer/octicons`, drawn with `<use href="#i-…">`; the build rejects unknown icon ids. Small text the mockups set in `#8A8A8A`/`#9A9A9A` uses `#626262`, and hover text uses `#A85200` instead of `#C25E00`, for 4.5:1 contrast. Fonts carry their copyright lines and the OFL text; over budget, the page drops both. "Browse folder" sits next to "Browse files" as a text button. Successful copies are announced but not shown (the check icon is the visual cue); a blocked copy or failed zip is shown.
+**Status**: Complete
 
 ## Stage 7: Acceptance
 **Goal**: work through brief §6 against `dist/scrub.html`.

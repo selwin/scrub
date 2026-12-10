@@ -213,6 +213,7 @@ const els = {
   rows: $('rows'),
   textRow: $('text-row'),
   input: $('text-input'),
+  inputTitle: $('text-input-title'),
   stats: $('text-stats'),
   status: $('text-status'),
   labelNote: $('text-label-note'),
@@ -250,7 +251,6 @@ const els = {
   shortcutsDialog: $('shortcuts-dialog'),
   filesRow: $('files-row'),
   filesLabelNote: $('files-label-note'),
-  dropTitle: $('drop-title'),
   dropHint: $('drop-hint'),
   dropStats: $('drop-stats'),
   fileInput: $('file-input'),
@@ -425,10 +425,17 @@ function renderOutput(pre, { output, segments }, showAll) {
 let renderedText = null;
 let renderedShowAll = false;
 
+const PLACEHOLDER_ALONE = 'Paste logs, stack traces, JSON, SQL, .env … it scrubs as soon as you paste.';
+const PLACEHOLDER_WITH_FILES = 'Paste logs, stack traces, JSON, SQL … scrubbed with the same placeholders as your files.';
+
 function renderTextRow() {
   const showOutputCard = Boolean(state.text || state.textPending || state.textError);
+  const hasInput = Boolean(els.input.value);
   els.textRow.toggleAttribute('data-has-output', showOutputCard);
-  els.labelNote.textContent = els.input.value ? 'pasted' : 'paste to scrub';
+  els.textRow.toggleAttribute('data-has-input', hasInput);
+  els.inputTitle.textContent = hasInput ? 'Pasted text' : 'Paste text';
+  els.input.placeholder = filesEmpty() ? PLACEHOLDER_ALONE : PLACEHOLDER_WITH_FILES;
+  els.labelNote.textContent = hasInput ? 'pasted' : 'paste to scrub';
   els.status.textContent = state.textPending ? 'Scrubbing…' : state.textError ?? '';
   const ready = Boolean(state.text) && !state.textPending;
   els.copy.disabled = !ready;
@@ -603,15 +610,31 @@ async function scrubFile(f, gen) {
   settle({ status: 'done', result });
 }
 
-function fileButton(action, label, ariaLabel) {
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+// `id` is a sprite symbol such as '#i-copy'; the build checks every literal one.
+function icon(id) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(SVG_NS, 'use');
+  use.setAttribute('href', id);
+  svg.append(use);
+  return svg;
+}
+
+function iconButton(action, iconId, ariaLabel, title) {
   const button = document.createElement('button');
   button.type = 'button';
+  button.className = 'icon-btn';
   button.dataset.action = action;
-  button.textContent = label;
   button.setAttribute('aria-label', ariaLabel);
-  button.title = label;
+  button.title = title;
+  button.append(icon(iconId));
   return button;
 }
+
+const setIcon = (button, iconId) => button.querySelector('use').setAttribute('href', iconId);
 
 function textSpan(className, text) {
   const span = document.createElement('span');
@@ -630,25 +653,33 @@ function updateFileRow(f) {
     els.filesList.append(f.el);
   }
   f.el.dataset.status = f.status;
+  const fileIcon = icon('#i-file');
+  fileIcon.classList.add('file-icon');
   const name = textSpan('file-name', fileLabel(f));
   name.title = fileLabel(f);
-  const parts = [name];
+  const meta = textSpan('file-meta', '');
+  const parts = [fileIcon, name, meta];
   if (f.status === 'done') {
-    parts.push(
+    meta.append(
       textSpan('file-size', formatBytes(f.size)),
       textSpan('pill', `${maskedCount(f.result.replacementCountsByType).toLocaleString()} masked`),
-      fileButton('preview', 'Preview', `Preview ${f.path}`),
-      fileButton('copy', 'Copy', `Copy sanitized ${f.path}`),
-      fileButton('download', 'Download', `Download sanitized ${f.path}`),
     );
+    const actions = document.createElement('div');
+    actions.className = 'file-actions';
+    actions.append(
+      iconButton('preview', '#i-eye', `Preview ${f.path}`, 'Preview'),
+      iconButton('copy', '#i-copy', `Copy sanitized ${f.path}`, 'Copy content'),
+      iconButton('download', '#i-download', `Download sanitized ${f.path}`, 'Download'),
+    );
+    parts.push(actions);
   } else if (f.status === 'pending') {
-    parts.push(textSpan('file-size', formatBytes(f.size)), textSpan('pill', 'Queued'));
+    meta.append(textSpan('file-size', formatBytes(f.size)), textSpan('pill', 'Queued'));
   } else if (f.status === 'error') {
     const pill = textSpan('pill', 'Scrub failed');
     pill.title = f.reason;
-    parts.push(pill);
+    meta.append(pill);
   } else {
-    parts.push(textSpan('pill', SKIP_LABELS[f.reason]));
+    meta.append(textSpan('pill', SKIP_LABELS[f.reason]));
   }
   f.el.replaceChildren(...parts);
 }
@@ -658,7 +689,6 @@ function renderFilesRow() {
   const busy = filesBusy();
   els.filesRow.toggleAttribute('data-has-output', n > 0);
   els.filesLabelNote.textContent = n ? `${n.toLocaleString()} dropped` : state.filesReading ? 'reading…' : 'drop to scrub';
-  els.dropTitle.textContent = n ? 'Drop more files' : 'Drop files or a folder';
   els.dropHint.textContent = n ? 'They join this batch and share the same placeholders.' : DROP_HINT;
   els.dropStats.hidden = !n;
   if (n) {
@@ -706,6 +736,19 @@ function rescrubAll() {
   render();
 }
 
+// Clearing hides the row's Clear button (the text one with the input, the
+// files one with the output card), so keyboard focus moves to where the
+// next input starts. Only for the user's own Clear, not other resets.
+function clearTextKeepFocus() {
+  clearText();
+  els.input.focus();
+}
+
+function clearFilesKeepFocus() {
+  clearFiles();
+  $('browse-files').focus();
+}
+
 function fileFromRow(target) {
   const id = Number(target.closest('.file-row')?.dataset.id);
   return state.files.find((f) => f.id === id && f.status === 'done');
@@ -728,7 +771,7 @@ async function saveZip() {
   try {
     blob = await downloadZip(zipEntries(done.map((f) => ({ path: f.path, output: f.result.output })))).blob();
   } catch (err) {
-    announce(`Zip failed: ${err.message}`, els.filesCopyStatus);
+    announce(`Zip failed: ${err.message}`, els.filesCopyStatus, { visible: true });
     return;
   }
   download(`scrub-${timestamp()}.zip`, blob, 'application/zip');
@@ -823,12 +866,17 @@ function render() {
 
 // ---------- copy, download, announce ----------
 
-// Writes to a live region (polite: the announcer, or a visible role="status").
+// Writes to a live region (polite: the announcer, or a role="status").
 // The region owns its message: a newer one replaces it and cancels its clear,
-// so one button's timer never erases another button's message.
-function announce(message, region = els.announcer, clearAfterMs = 0) {
+// so one button's timer never erases another button's message. A card's
+// status region is shown only for `visible` messages; others are for screen
+// readers alone.
+function announce(message, region = els.announcer, { clearAfterMs = 0, visible = false } = {}) {
   clearStatus(region); // cleared first so the same message is announced again
-  region.announceTimer = setTimeout(() => { region.textContent = message; }, 50);
+  region.announceTimer = setTimeout(() => {
+    region.toggleAttribute('data-visible', visible);
+    region.textContent = message;
+  }, 50);
   if (clearAfterMs) region.clearTimer = setTimeout(() => { region.textContent = ''; }, 50 + clearAfterMs);
 }
 
@@ -836,12 +884,13 @@ function clearStatus(region) {
   clearTimeout(region.announceTimer);
   clearTimeout(region.clearTimer);
   region.textContent = '';
+  region.removeAttribute('data-visible');
 }
 
 function resetCopyButton(button) {
   clearTimeout(button.copiedTimer);
   button.copyAttempt = null;
-  button.textContent = button.dataset.label ?? button.textContent;
+  setIcon(button, '#i-copy');
 }
 
 // Puts a copy button and its status back to rest, e.g. when the result it
@@ -855,19 +904,18 @@ function resetCopyFeedback(button, status) {
 // buttons: a blocked copy stays shown there, a successful one clears after
 // the button's check.
 async function copyToClipboard(button, status, payload, message) {
-  button.dataset.label ??= button.textContent;
   resetCopyButton(button);
   // A reset while the write is in flight means the result changed: say nothing.
   const attempt = (button.copyAttempt = {});
   try {
     await navigator.clipboard.writeText(payload);
   } catch {
-    if (button.copyAttempt === attempt) announce('Copy blocked by the browser. Use Download instead.', status);
+    if (button.copyAttempt === attempt) announce('Copy blocked by the browser. Use Download instead.', status, { visible: true });
     return;
   }
   if (button.copyAttempt !== attempt) return;
-  button.textContent = 'Copied';
-  announce(message, status, COPIED_FEEDBACK_MS);
+  setIcon(button, '#i-check');
+  announce(message, status, { clearAfterMs: COPIED_FEEDBACK_MS });
   button.copiedTimer = setTimeout(() => resetCopyButton(button), COPIED_FEEDBACK_MS);
 }
 
@@ -1088,7 +1136,8 @@ function renderPatternsList() {
     code.textContent = p.source;
     const label = checkboxLabel(p.enabled, `${typeLabel(patternType(p))}: `, { id: p.id });
     label.append(code);
-    const remove = fileButton('remove', 'Remove', `Remove pattern ${p.source}`);
+    const remove = iconButton('remove', '#i-x', `Remove pattern ${p.source}`, 'Remove');
+    remove.classList.add('muted');
     remove.dataset.id = p.id;
     li.append(label, countSpan(patternType(p)), remove);
     return li;
@@ -1170,7 +1219,7 @@ els.input.addEventListener('input', (e) => {
   debounceTimer = setTimeout(scrubText, INPUT_DEBOUNCE_MS);
 });
 
-$('text-clear').addEventListener('click', clearText);
+$('text-clear').addEventListener('click', clearTextKeepFocus);
 els.copy.addEventListener('click', copyTextOutput);
 els.download.addEventListener('click', () => {
   if (state.text && !state.textPending) download(`scrub-${timestamp()}.txt`, state.text.output);
@@ -1188,7 +1237,7 @@ for (const input of [els.fileInput, els.folderInput]) {
     input.value = ''; // so picking the same file again fires `change`
   });
 }
-$('files-clear').addEventListener('click', clearFiles);
+$('files-clear').addEventListener('click', clearFilesKeepFocus);
 els.filesCopyAll.addEventListener('click', copyAllFiles);
 els.filesZip.addEventListener('click', saveZip);
 els.filesList.addEventListener('click', (e) => {
@@ -1251,13 +1300,17 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open]')) {
     const focusedRow = document.activeElement?.closest?.('.row')?.id;
     const target = focusedRow === 'text-row' ? 'text' : focusedRow === 'files-row' ? 'files' : state.firstUsedMode;
-    if (target === 'text') clearText();
+    // Focus only moves if it was in the row being cleared.
+    if (target === 'text' && focusedRow) clearTextKeepFocus();
+    else if (target === 'text') clearText();
+    else if (target === 'files' && focusedRow) clearFilesKeepFocus();
     else if (target === 'files') clearFiles();
   }
 });
 
 if (!isMac) {
   $('shortcuts').textContent = 'Ctrl+V paste · Ctrl+Shift+C copy · Esc clear';
+  $('paste-hint').textContent = 'Ctrl+V';
 }
 els.copy.title = `Copy for LLM (${isMac ? '⌘⇧C' : 'Ctrl+Shift+C'})`;
 render();
