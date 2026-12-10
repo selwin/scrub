@@ -43,7 +43,7 @@
   button:disabled { opacity: 0.4; cursor: default; }
   .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px; border: 1px solid var(--ink); border-radius: var(--radius-pill); background: var(--surface); font-size: 14px; font-weight: 600; line-height: 1.2; }
   .btn-primary { background: var(--ink); color: #FFFFFF; }
-  .btn-small { min-height: 36px; padding: 0 16px; font-size: 13px; }
+  .btn-small { padding: 0 16px; font-size: 13px; }
   .link-btn { min-height: 44px; padding: 0 4px; border: 0; background: none; font-size: 14px; font-weight: 500; }
   .link-btn:hover { color: var(--orange-link); }
   /* Plain glyphs: no border or fill, a 44px round hit area, a soft disc on hover and focus. */
@@ -94,7 +94,9 @@
   #text-row:not([data-has-input]) #text-input-card .card-head { padding: 14px 20px; }
   #text-input-card:has(#text-input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
   .kbd { color: var(--muted); font: 12px var(--mono); }
-  textarea { flex: 1; box-sizing: border-box; width: 100%; min-height: 340px; padding: 20px; border: 0; outline: none; resize: vertical; font: 13px/24px var(--mono); color: var(--ink); background: var(--surface); }
+  textarea { flex: 1; box-sizing: border-box; width: 100%; min-height: 340px; padding: 20px; border: 0; resize: vertical; font: 13px/24px var(--mono); color: var(--ink); background: var(--surface); }
+  /* Its card draws the focus ring instead; other textareas keep the global one. */
+  #text-input { outline: none; }
   textarea::placeholder { color: #767676; }
   #rows[data-state="empty"] textarea { min-height: 360px; resize: none; }
   #rows[data-state="used"] #text-row:not([data-has-input]) textarea { min-height: 160px; }
@@ -153,6 +155,11 @@
   dialog { margin: max(24px, 10vh) auto auto; padding: 0; border: 0; border-radius: var(--radius-card); width: min(960px, calc(100vw - 32px)); max-height: calc(100vh - max(48px, 12vh)); color: var(--ink); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.25); }
   dialog::backdrop { background: rgba(42, 42, 42, 0.55); }
   #rules-dialog, #patterns-dialog, #shortcuts-dialog { width: min(560px, calc(100vw - 32px)); }
+  .copy-hint { margin: 0; padding: 16px 24px; }
+  .copy-hint kbd { font: 12px var(--mono); }
+  #copy-text { min-height: 240px; max-height: 60vh; padding: 16px 24px; border-top: 1px solid var(--border); background: var(--surface-soft); resize: none; }
+  /* Edge to edge in the dialog, so the ring is drawn inside or it would be clipped. */
+  #copy-text:focus-visible { outline-offset: -4px; }
   .dialog-inner { display: flex; flex-direction: column; max-height: inherit; }
   .dialog-head, .dialog-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 12px 12px 24px; }
   .dialog-head { border-bottom: 1px solid var(--border); }
@@ -390,6 +397,17 @@
       <ul class="option-list" id="patterns-list"></ul>
       <label class="save-patterns"><input type="checkbox" id="opt-save-patterns">Remember these patterns on this device</label>
     </div>
+  </div>
+</dialog>
+
+<dialog id="copy-dialog" aria-labelledby="copy-title" aria-modal="true">
+  <div class="dialog-inner">
+    <div class="dialog-head">
+      <h2 id="copy-title">Copy manually</h2>
+      <button type="button" class="icon-btn muted" data-close aria-label="Close" title="Close (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <p class="hint copy-hint" id="copy-hint">The browser blocked the clipboard. Everything below is selected: press <kbd id="copy-hint-keys">⌘C</kbd> to copy it.</p>
+    <textarea id="copy-text" readonly spellcheck="false" aria-labelledby="copy-title" aria-describedby="copy-hint"></textarea>
   </div>
 </dialog>
 

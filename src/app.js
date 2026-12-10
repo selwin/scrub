@@ -249,6 +249,8 @@ const els = {
   patternsEmpty: $('patterns-empty'),
   optSavePatterns: $('opt-save-patterns'),
   shortcutsDialog: $('shortcuts-dialog'),
+  manualCopyDialog: $('copy-dialog'),
+  manualCopyText: $('copy-text'),
   filesRow: $('files-row'),
   filesLabelNote: $('files-label-note'),
   dropHint: $('drop-hint'),
@@ -317,9 +319,10 @@ function disablePatterns(list, message) {
 
 let debounceTimer = 0;
 
+// Newlines, plus one for a last line without one: a trailing newline ends the
+// last line rather than starting a new one ("a\n" is 1 line, "a\n\n" is 2).
 function countLines(text) {
-  if (!text) return 0;
-  let lines = 1;
+  let lines = text && !text.endsWith('\n') ? 1 : 0;
   for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) lines++;
   return lines;
 }
@@ -386,6 +389,7 @@ function resetIfIdle() {
   if (els.input.value || !filesEmpty() || state.filesReading) return;
   state.firstUsedMode = null;
   state.session = createSession();
+  state.lastScrubMs = null; // the footer timing described content that is gone
 }
 
 // End of the preview: the first PREVIEW_MAX_LINES lines or PREVIEW_MAX_CHARS
@@ -905,18 +909,30 @@ function resetCopyFeedback(button, status) {
 // the button's check.
 async function copyToClipboard(button, status, payload, message) {
   resetCopyButton(button);
-  // A reset while the write is in flight means the result changed: say nothing.
+  // The payload is stale if, while the write is in flight, the result was
+  // reset, the button was removed (a file row cleared or re-scrubbed), or its
+  // dialog was closed (the preview). Then say nothing.
   const attempt = (button.copyAttempt = {});
+  const current = () => button.copyAttempt === attempt && button.isConnected && !button.closest('dialog:not([open])');
   try {
     await navigator.clipboard.writeText(payload);
   } catch {
-    if (button.copyAttempt === attempt) announce('Copy blocked by the browser. Use Download instead.', status, { visible: true });
+    if (current()) openManualCopy(payload);
     return;
   }
-  if (button.copyAttempt !== attempt) return;
+  if (!current()) return;
   setIcon(button, '#i-check');
   announce(message, status, { clearAfterMs: COPIED_FEEDBACK_MS });
   button.copiedTimer = setTimeout(() => resetCopyButton(button), COPIED_FEEDBACK_MS);
+}
+
+// The browser refused the clipboard: show the exact payload, selected, so
+// ⌘C/Ctrl+C copies it. Closing returns focus to the button that opened it.
+function openManualCopy(payload) {
+  els.manualCopyText.value = payload;
+  openDialog(els.manualCopyDialog);
+  els.manualCopyText.focus();
+  els.manualCopyText.setSelectionRange(0, payload.length);
 }
 
 function withNote(output) {
@@ -990,7 +1006,6 @@ function checkboxLabel(checked, text, data) {
 
 const preview = { id: null, showAll: false };
 const previewedFile = () => state.files.find((f) => f.id === preview.id && f.status === 'done');
-const lineCount = (output) => countLines(output) - (output.endsWith('\n') ? 1 : 0);
 
 // One block per line, so CSS can number them. Placeholders never contain a
 // newline, so each one sits inside a single line.
@@ -1025,7 +1040,7 @@ function renderPreview() {
   }
   const { output, replacementCountsByType } = f.result;
   els.pvTitle.textContent = f.path;
-  els.pvMeta.textContent = `${formatBytes(f.size)} · ${plural(lineCount(output), 'line')}`;
+  els.pvMeta.textContent = `${formatBytes(f.size)} · ${plural(countLines(output), 'line')}`;
   els.pvMasked.textContent = `${maskedCount(replacementCountsByType).toLocaleString()} masked`;
   els.pvDownload.setAttribute('aria-label', `Download sanitized ${f.path}`);
   els.pvCopy.setAttribute('aria-label', `Copy sanitized ${f.path} for LLM`);
@@ -1291,6 +1306,7 @@ document.addEventListener('paste', (e) => {
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
     e.preventDefault();
+    if (els.manualCopyDialog.open) return;
     if (els.previewDialog.open) copyPreviewedFile();
     else if (document.querySelector('dialog[open]')) return;
     else if (state.firstUsedMode === 'text') copyTextOutput();
@@ -1307,6 +1323,10 @@ document.addEventListener('keydown', (e) => {
     else if (target === 'files') clearFiles();
   }
 });
+
+// A large payload shouldn't stay in the DOM once the dialog is closed.
+els.manualCopyDialog.addEventListener('close', () => { els.manualCopyText.value = ''; });
+$('copy-hint-keys').textContent = isMac ? '⌘C' : 'Ctrl+C';
 
 if (!isMac) {
   $('shortcuts').textContent = 'Ctrl+V paste · Ctrl+Shift+C copy · Esc clear';
