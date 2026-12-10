@@ -19,7 +19,7 @@ const FONTS = [
 const ICONS = [
   ['paste', 16], ['upload', 24], ['download', 16], ['copy', 16], ['check', 16],
   ['eye', 16], ['chevron-left', 16], ['chevron-right', 16], ['file', 16], ['file-zip', 16],
-  ['x', 16], ['shield-check', 16], ['lock', 16],
+  ['x', 16], ['shield-check', 16],
 ];
 
 // The OFL asks for each font's copyright notice and licence with every copy.

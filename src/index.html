@@ -54,11 +54,10 @@
 
   /* ----- header ----- */
   .topbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; padding: 24px 0 8px; }
-  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
   .logo-word { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
-  .badge { padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.5; }
+  .badge { padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.5; white-space: nowrap; }
   .header-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 20px; }
-  .header-nav .btn { padding: 0 18px; font-weight: 500; }
   .hero { display: flex; flex-direction: column; gap: 10px; max-width: 760px; }
   h1 { margin: 0; font-size: 48px; line-height: 1.08; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
   .hero-accent { color: #EB6D00; }
@@ -97,7 +96,7 @@
   /* Its card draws the focus ring instead; other textareas keep the global one. */
   #text-input { outline: none; }
   textarea::placeholder { color: #767676; }
-  #rows[data-state="empty"] textarea { min-height: 360px; resize: none; }
+  #rows[data-state="empty"] textarea { min-height: 256px; resize: none; }
   #rows[data-state="used"] #text-row:not([data-has-input]) textarea { min-height: 160px; }
   pre { flex: 1; margin: 0; padding: 20px; min-height: 340px; max-height: 70vh; overflow: auto; font: 13px/24px var(--mono); white-space: pre-wrap; word-break: break-all; }
   .ph { background: var(--ph-bg); color: var(--ph-text); border-radius: 4px; padding: 0 3px; }
@@ -116,7 +115,7 @@
   .drop-text span { color: var(--muted); font-size: 14px; line-height: 1.5; }
   .drop-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 8px 16px; }
   #drop-stats { align-self: stretch; padding-top: 14px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
-  #rows[data-state="empty"] .dropzone { gap: 16px; min-height: 360px; padding: 40px; }
+  #rows[data-state="empty"] .dropzone { gap: 16px; min-height: 270px; padding: 40px; }
   #rows[data-state="empty"] .drop-icon { width: 64px; height: 64px; }
   #rows[data-state="empty"] .drop-text strong { font-size: 18px; }
 
@@ -143,11 +142,10 @@
   #summary-total { margin-right: 6px; font-weight: 600; }
   #summary-chips { display: contents; }
   .chip { padding: 6px 12px; border-radius: var(--radius-pill); background: var(--surface); color: var(--ph-text); font-size: 13px; font-weight: 500; line-height: 1.4; }
-  #summary-note { margin-left: auto; color: var(--muted); font-size: 13px; }
+  #summary-meta { margin-left: auto; color: var(--muted); font-size: 13px; }
+  #summary-note:not([hidden]) + #timing:not(:empty)::before { content: " · "; }
   footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; padding-top: 20px; border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); }
-  .footer-privacy { display: flex; align-items: center; gap: 8px; }
   footer a { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
-  #shortcuts { font-family: var(--mono); }
 
   /* ----- dialogs ----- */
   html.modal-open { overflow: hidden; }
@@ -156,7 +154,7 @@
   dialog::backdrop { background: rgba(42, 42, 42, 0.55); }
   /* The dialog takes focus only as a starting point for Tab, so it gets no ring. */
   dialog:focus-visible { outline: none; }
-  #rules-dialog, #patterns-dialog, #shortcuts-dialog { width: min(560px, calc(100vw - 32px)); }
+  #rules-dialog, #patterns-dialog { width: min(560px, calc(100vw - 32px)); }
   .copy-hint { margin: 0; padding: 16px 24px; }
   .copy-hint kbd { font: 12px var(--mono); }
   #copy-text { min-height: 240px; max-height: 60vh; padding: 16px 24px; border-top: 1px solid var(--border); background: var(--surface-soft); resize: none; }
@@ -191,11 +189,12 @@
   .pattern-input-row input { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 0 16px; border: 1px solid var(--border-dashed); border-radius: var(--radius-pill); font: 13px var(--mono); color: var(--ink); }
   .error { color: #B3261E; font-size: 13px; font-weight: 400; }
   .error:empty { display: none; }
-  .shortcuts { display: grid; grid-template-columns: max-content 1fr; gap: 12px 20px; margin: 0; }
-  .shortcuts dt { font: 13px/1.6 var(--mono); }
-  .shortcuts dd { margin: 0; color: var(--muted); }
 
   /* ----- phone width ----- */
+  /* The one-line pill is ~330px wide; on narrower phones let it wrap as plain text. */
+  @media (max-width: 374px) {
+    .badge { padding: 0; border: 0; white-space: normal; text-wrap: balance; }
+  }
   @media (max-width: 600px) {
     .page { padding: 0 16px 32px; }
     h1 { font-size: clamp(24px, 8vw, 48px); }
@@ -208,7 +207,7 @@
     .dialog-head { align-items: flex-start; padding-left: 16px; }
     .dialog-foot { padding-left: 16px; }
     .code, .dialog-body { padding-left: 16px; padding-right: 16px; }
-    #summary-note { margin-left: 0; }
+    #summary-meta { margin-left: 0; }
   }
 </style>
 </head>
@@ -219,12 +218,11 @@
     <div class="brand">
       <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="#FF800B"/><path d="M16 8l7 3v5c0 4.4-3 7.6-7 8.8-4-1.2-7-4.4-7-8.8v-5z" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/><path d="M12.5 16.2l2.4 2.4 4.6-4.8" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span class="logo-word">scrub</span>
-      <span class="badge">Local only · works offline</span>
+      <span class="badge">Zero network requests · works offline · nothing saved</span>
     </div>
-    <nav class="header-nav" aria-label="Settings and help">
+    <nav class="header-nav" aria-label="Settings">
       <button type="button" class="link-btn" id="open-rules">Rules</button>
       <button type="button" class="link-btn" id="open-patterns">Custom patterns</button>
-      <button type="button" class="btn" id="open-shortcuts">Shortcuts</button>
     </nav>
   </header>
 
@@ -319,13 +317,11 @@
   <section id="summary" aria-label="What was masked" hidden>
     <span id="summary-total"></span>
     <span id="summary-chips"></span>
-    <span id="summary-note">Private IP ranges kept</span>
+    <span id="summary-meta"><span id="summary-note">Private IP ranges kept</span><span id="timing"></span></span>
   </section>
 
   <footer>
-    <span class="footer-privacy"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><span>Files processed locally · 0 network requests · input never saved<span id="timing"></span></span></span>
     <span>Developed at <a href="https://stamps.id" target="_blank" rel="noopener noreferrer">Stamps</a> and <a href="https://getomni.id" target="_blank" rel="noopener noreferrer">Omni</a></span>
-    <span id="shortcuts">⌘V paste · ⌘⇧C copy · Esc clear</span>
   </footer>
 
   <div id="announcer" class="visually-hidden" aria-live="polite"></div>
@@ -412,15 +408,6 @@
   </div>
 </dialog>
 
-<dialog id="shortcuts-dialog" tabindex="-1" aria-labelledby="shortcuts-title" aria-modal="true">
-  <div class="dialog-inner">
-    <div class="dialog-head">
-      <h2 id="shortcuts-title">Shortcuts</h2>
-      <button type="button" class="icon-btn muted" data-close aria-label="Close shortcuts" title="Close (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
-    </div>
-    <div class="dialog-body"><dl class="shortcuts" id="shortcuts-list"></dl></div>
-  </div>
-</dialog>
 <script id="engine">/*ENGINE*/</script>
 <script>/*APP*/</script>
 </body>

@@ -248,7 +248,6 @@ const els = {
   patternsList: $('patterns-list'),
   patternsEmpty: $('patterns-empty'),
   optSavePatterns: $('opt-save-patterns'),
-  shortcutsDialog: $('shortcuts-dialog'),
   manualCopyDialog: $('copy-dialog'),
   manualCopyText: $('copy-text'),
   filesRow: $('files-row'),
@@ -389,7 +388,7 @@ function resetIfIdle() {
   if (els.input.value || !filesEmpty() || state.filesReading) return;
   state.firstUsedMode = null;
   state.session = createSession();
-  state.lastScrubMs = null; // the footer timing described content that is gone
+  state.lastScrubMs = null; // the timing described content that is gone
 }
 
 // End of the preview: the first PREVIEW_MAX_LINES lines or PREVIEW_MAX_CHARS
@@ -831,7 +830,7 @@ function collectDropped(dataTransfer) {
   return Promise.all(lists).then((all) => all.flat());
 }
 
-// ---------- summary, footer ----------
+// ---------- summary ----------
 
 function renderSummary() {
   els.summary.hidden = !state.firstUsedMode;
@@ -855,7 +854,7 @@ function renderSummary() {
   $('summary-note').hidden = settings.includePrivateIps;
   state.totals = totals;
   updateCounts();
-  $('timing').textContent = state.lastScrubMs === null ? '' : ` · Scrubbed in ${state.lastScrubMs} ms`;
+  $('timing').textContent = state.lastScrubMs === null ? '' : `Scrubbed in ${state.lastScrubMs} ms`;
 }
 
 function render() {
@@ -1204,22 +1203,6 @@ els.optSavePatterns.addEventListener('change', () => {
   savePatterns();
 });
 
-// ----- shortcuts -----
-
-$('open-shortcuts').addEventListener('click', () => openDialog(els.shortcutsDialog));
-$('shortcuts-list').replaceChildren(...[
-  [isMac ? '⌘V' : 'Ctrl+V', 'Paste anywhere on the page to scrub it'],
-  [isMac ? '⌘⇧C' : 'Ctrl+Shift+C', 'Copy the top row (files: all as one prompt), or the file being previewed'],
-  ['Esc', 'Close a dialog; otherwise clear the focused row, or the top row'],
-  ['← →', 'Previous or next file in the preview'],
-].flatMap(([keys, what]) => {
-  const dt = document.createElement('dt');
-  const dd = document.createElement('dd');
-  dt.textContent = keys;
-  dd.textContent = what;
-  return [dt, dd];
-}));
-
 // ---------- events ----------
 
 els.input.addEventListener('input', (e) => {
@@ -1331,9 +1314,5 @@ document.addEventListener('keydown', (e) => {
 // A large payload shouldn't stay in the DOM once the dialog is closed.
 els.manualCopyDialog.addEventListener('close', () => { els.manualCopyText.value = ''; });
 $('copy-hint-keys').textContent = isMac ? '⌘C' : 'Ctrl+C';
-
-if (!isMac) {
-  $('shortcuts').textContent = 'Ctrl+V paste · Ctrl+Shift+C copy · Esc clear';
-}
 els.copy.title = `Copy for LLM (${isMac ? '⌘⇧C' : 'Ctrl+Shift+C'})`;
 render();
