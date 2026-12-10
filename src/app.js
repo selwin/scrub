@@ -963,9 +963,13 @@ function download(name, content, type = 'text/plain;charset=utf-8') {
 
 // Native modal dialogs: the page behind is inert, Esc closes them, and the
 // page scroll stays locked while any is open.
+// showModal() focuses the first control, which browsers draw with a focus ring
+// even after a mouse click; focusing the dialog itself avoids that, and Tab
+// still reaches the first control.
 function openDialog(dialog) {
   document.documentElement.classList.add('modal-open');
   dialog.showModal();
+  dialog.focus();
 }
 
 for (const dialog of document.querySelectorAll('dialog')) {
@@ -1330,7 +1334,6 @@ $('copy-hint-keys').textContent = isMac ? '⌘C' : 'Ctrl+C';
 
 if (!isMac) {
   $('shortcuts').textContent = 'Ctrl+V paste · Ctrl+Shift+C copy · Esc clear';
-  $('paste-hint').textContent = 'Ctrl+V';
 }
 els.copy.title = `Copy for LLM (${isMac ? '⌘⇧C' : 'Ctrl+Shift+C'})`;
 render();

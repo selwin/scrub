@@ -79,7 +79,7 @@
 
   .card { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); overflow: hidden; }
   .card.output { border-color: var(--ink); }
-  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 10px 20px; border-bottom: 1px solid var(--border); }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px 12px 6px 20px; border-bottom: 1px solid var(--border); }
   .head-title { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; font-size: 14px; }
   .head-title strong { font-weight: 600; }
   .head-title .meta { margin-left: 2px; color: var(--muted); font-size: 13px; }
@@ -89,12 +89,10 @@
   .card-status { padding: 8px 20px; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--muted); }
   .card-status:not([data-visible]), .card-status:empty { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-  /* Text input: waiting for a paste (ink border, ⌘V hint) or holding text (stats, Clear). */
+  /* Text input: waiting for a paste (ink border) or holding text (stats, Clear). */
   #text-row[data-has-input] .when-empty, #text-row:not([data-has-input]) .when-filled { display: none; }
   #text-row:not([data-has-input]) #text-input-card { border-color: var(--ink); }
-  #text-row:not([data-has-input]) #text-input-card .card-head { padding: 14px 20px; }
   #text-input-card:has(#text-input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
-  .kbd { color: var(--muted); font: 12px var(--mono); }
   textarea { flex: 1; box-sizing: border-box; width: 100%; min-height: 340px; padding: 20px; border: 0; resize: vertical; font: 13px/24px var(--mono); color: var(--ink); background: var(--surface); }
   /* Its card draws the focus ring instead; other textareas keep the global one. */
   #text-input { outline: none; }
@@ -126,7 +124,8 @@
   #files-row:not([data-has-output]) #files-output-card, #files-row[data-has-output] #files-ghost { display: none; }
   /* About 8 rows, then the list scrolls so the drop zone beside it stays short. */
   #files-list { margin: 0; padding: 8px 12px 12px; list-style: none; max-height: 440px; overflow: auto; }
-  .file-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 4px 4px 4px 16px; border-bottom: 1px solid var(--surface-grey); border-radius: var(--radius-row); font-size: 13px; }
+  /* Same 57px as the card header, divider included, so the list lines up with it. */
+  .file-row { display: flex; align-items: center; gap: 12px; box-sizing: border-box; min-height: 57px; padding: 4px 4px 4px 16px; border-bottom: 1px solid var(--surface-grey); border-radius: var(--radius-row); font-size: 13px; }
   .file-row:last-child { border-bottom: 0; }
   .file-row:not([data-status="done"]) { padding-right: 16px; color: var(--muted); }
   .file-icon { grid-area: icon; }
@@ -155,6 +154,8 @@
   /* The dialog has no padding, so a click on the backdrop targets the <dialog> itself. */
   dialog { margin: max(24px, 10vh) auto auto; padding: 0; border: 0; border-radius: var(--radius-card); width: min(960px, calc(100vw - 32px)); max-height: calc(100vh - max(48px, 12vh)); color: var(--ink); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.25); }
   dialog::backdrop { background: rgba(42, 42, 42, 0.55); }
+  /* The dialog takes focus only as a starting point for Tab, so it gets no ring. */
+  dialog:focus-visible { outline: none; }
   #rules-dialog, #patterns-dialog, #shortcuts-dialog { width: min(560px, calc(100vw - 32px)); }
   .copy-hint { margin: 0; padding: 16px 24px; }
   .copy-hint kbd { font: 12px var(--mono); }
@@ -162,9 +163,9 @@
   /* Edge to edge in the dialog, so the ring is drawn inside or it would be clipped. */
   #copy-text:focus-visible { outline-offset: -4px; }
   .dialog-inner { display: flex; flex-direction: column; max-height: inherit; }
-  .dialog-head, .dialog-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 12px 12px 24px; }
+  .dialog-head, .dialog-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 4px 12px 4px 24px; }
   .dialog-head { border-bottom: 1px solid var(--border); }
-  .dialog-foot { padding-top: 10px; padding-bottom: 10px; border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); }
+  .dialog-foot { padding-top: 2px; padding-bottom: 2px; border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); }
   .dialog-head h2 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
   #pv-title { font-family: var(--mono); }
   .dialog-title { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-width: 0; font-size: 13px; }
@@ -241,11 +242,10 @@
         <section class="card" id="text-input-card" aria-labelledby="text-input-title">
           <div class="card-head">
             <div class="head-title">
-              <svg class="icon when-empty" aria-hidden="true"><use href="#i-paste"/></svg>
+              <svg class="icon brand-icon when-empty" aria-hidden="true"><use href="#i-paste"/></svg>
               <strong id="text-input-title">Paste text</strong>
               <span class="meta when-filled" id="text-stats"></span>
             </div>
-            <span class="kbd when-empty" id="paste-hint" aria-hidden="true">⌘V</span>
             <button type="button" class="icon-btn muted when-filled" id="text-clear" aria-label="Clear pasted text" title="Clear (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
           </div>
           <textarea id="text-input" aria-labelledby="text-input-title" spellcheck="false" placeholder="Paste logs, stack traces, JSON, SQL, .env … it scrubs as soon as you paste."></textarea>
@@ -332,7 +332,7 @@
 </div>
 <div id="drop-overlay" hidden><svg class="icon icon-24" aria-hidden="true"><use href="#i-upload-24"/></svg><strong>Drop to scrub</strong></div>
 
-<dialog id="preview-dialog" aria-labelledby="pv-title" aria-modal="true">
+<dialog id="preview-dialog" tabindex="-1" aria-labelledby="pv-title" aria-modal="true">
   <div class="dialog-inner">
     <div class="dialog-head">
       <div class="dialog-title">
@@ -361,7 +361,7 @@
   </div>
 </dialog>
 
-<dialog id="rules-dialog" aria-labelledby="rules-title" aria-modal="true">
+<dialog id="rules-dialog" tabindex="-1" aria-labelledby="rules-title" aria-modal="true">
   <div class="dialog-inner">
     <div class="dialog-head">
       <h2 id="rules-title">Rules</h2>
@@ -378,7 +378,7 @@
   </div>
 </dialog>
 
-<dialog id="patterns-dialog" aria-labelledby="patterns-title" aria-modal="true">
+<dialog id="patterns-dialog" tabindex="-1" aria-labelledby="patterns-title" aria-modal="true">
   <div class="dialog-inner">
     <div class="dialog-head">
       <h2 id="patterns-title">Custom patterns</h2>
@@ -401,7 +401,7 @@
   </div>
 </dialog>
 
-<dialog id="copy-dialog" aria-labelledby="copy-title" aria-modal="true">
+<dialog id="copy-dialog" tabindex="-1" aria-labelledby="copy-title" aria-modal="true">
   <div class="dialog-inner">
     <div class="dialog-head">
       <h2 id="copy-title">Copy manually</h2>
@@ -412,7 +412,7 @@
   </div>
 </dialog>
 
-<dialog id="shortcuts-dialog" aria-labelledby="shortcuts-title" aria-modal="true">
+<dialog id="shortcuts-dialog" tabindex="-1" aria-labelledby="shortcuts-title" aria-modal="true">
   <div class="dialog-inner">
     <div class="dialog-head">
       <h2 id="shortcuts-title">Shortcuts</h2>
