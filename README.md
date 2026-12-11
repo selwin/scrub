@@ -18,3 +18,7 @@ npm run build
 ```
 
 This writes `dist/index.html`. Run `npm test` to run the tests.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
