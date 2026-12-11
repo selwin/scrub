@@ -14,6 +14,7 @@ test('build is one offline file with a single working engine', () => {
   assert.doesNotMatch(html, /<(?:script|link|img|iframe)\b[^>]*\s(?:src|href)\s*=\s*["']?(?:[a-z]+:)?\/\//i, 'remote source');
   assert.ok(Buffer.byteLength(html) < SIZE_BUDGET, 'size budget');
   assert.equal(html.match(/function findSpans\b/g).length, 1, 'one copy of the engine');
+  assert.ok(html.includes(readFileSync(new URL('../LICENSE', import.meta.url), 'utf8').trim()), 'Scrub license notice');
   assert.ok(html.includes(packageText('client-zip/LICENSE.txt')), 'client-zip license notice');
   assert.ok(html.includes(packageText('@primer/octicons/LICENSE')), 'Octicons license notice');
 

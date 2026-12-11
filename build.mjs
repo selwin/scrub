@@ -92,6 +92,13 @@ function vendorClientZip() {
     `const downloadZip = (() => {\n${body}\nreturn ${local};\n})();\n`;
 }
 
+// Scrub's own MIT notice, so it travels with every copy of the page.
+function licenseComment() {
+  const notice = read('./LICENSE').trim();
+  if (notice.includes('-->')) throw new Error('LICENSE would end the comment early');
+  return `<!-- Scrub\n\n${notice}\n-->`;
+}
+
 function inline(code, name) {
   if (/<\/script/i.test(code)) throw new Error(`${name}: contains </script`);
   return code;
@@ -111,11 +118,12 @@ function assemblePage() {
   const template = read('./src/index.html');
   const sprite = iconSprite();
   checkIconRefs([template, read('./src/app.js')], sprite);
-  for (const marker of ['/*FONTS*/', '<!--ICONS-->', '/*ENGINE*/', '/*APP*/']) {
+  for (const marker of ['<!--LICENSE-->', '/*FONTS*/', '<!--ICONS-->', '/*ENGINE*/', '/*APP*/']) {
     if (template.split(marker).length !== 2) throw new Error(`index.html: expected one ${marker}`);
   }
   // Function replacers, so `$&` and friends in the code are left alone.
   return template
+    .replace('<!--LICENSE-->', licenseComment)
     .replace('<!--ICONS-->', () => sprite)
     .replace('/*ENGINE*/', () => inline(engine, 'engine'))
     .replace('/*APP*/', () => inline(app, 'app.js'));
